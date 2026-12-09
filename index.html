@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Jeopardy! Host Studio</title>
 
-  <!-- Optional Google Fonts with clean system fallbacks -->
+  <!-- Fonts with clean system fallbacks -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet" />
 
-  <!-- External Libraries (MQTT with dynamic unpkg fallback + QRCode.js) -->
-  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" defer></script>
+  <!-- External Libraries: MQTT over WSS + QRCode.js -->
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 
   <style>
@@ -21,7 +21,7 @@
     :root, [data-theme="midnight"] {
       --bg-base: #090b14;
       --bg-grad-1: rgba(99, 102, 241, 0.24);
-      --bg-grad-2: rgba(34, 211, 238, 0.15);
+      --bg-grad-2: rgba(34, 211, 238, 0.14);
       --surface: rgba(15, 20, 36, 0.86);
       --surface-solid: #0f1424;
       --surface-elevated: rgba(28, 36, 58, 0.94);
@@ -160,7 +160,7 @@
     /* Top Header */
     .topbar {
       position: sticky; top: 0; z-index: 40;
-      background: rgba(9, 11, 20, 0.86);
+      background: rgba(9, 11, 20, 0.88);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--border);
@@ -533,6 +533,16 @@
       padding: 16px;
       box-shadow: 0 0 24px rgba(251, 191, 36, 0.16);
     }
+    .sheet-answer-box {
+      background: rgba(251, 191, 36, 0.14);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-top: 6px;
+      color: var(--gold);
+      font-weight: 800;
+      font-size: 0.92rem;
+    }
     .quick-score-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
     @media (max-width: 440px) { .quick-score-grid { grid-template-columns: repeat(3, 1fr); } }
     .filter-pills { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
@@ -600,7 +610,7 @@
         <div class="brand-icon">J!</div>
         <div>
           <div class="brand-title">Jeopardy! Host Studio</div>
-          <div class="brand-sub">Zero-Touch TV &amp; Private Phone Remote</div>
+          <div class="brand-sub">Zero-Touch TV &amp; Retained Phone Remote</div>
         </div>
       </div>
 
@@ -627,7 +637,7 @@
             <div style="font-weight:800; font-size:1.05rem;">Join as Buzzer</div>
             <div class="text-muted" style="font-size:0.82rem;">Enter a 4-letter Room Code to buzz in live.</div>
           </div>
-          <button id="open-join-buzzer-btn" class="btn btn-primary">Join Buzzer</button>
+          <button id="open-join-buzzer-btn" class="btn btn-primary">&#x1F514; Join Buzzer</button>
         </div>
 
         <div class="card card-sm flex items-center justify-between gap-3">
@@ -636,7 +646,7 @@
             <div style="font-weight:800; font-size:1.05rem;">Open Host Remote</div>
             <div class="text-muted" style="font-size:0.82rem;">Full answers, buzzers, scores &amp; kicks from phone.</div>
           </div>
-          <button id="open-join-remote-btn" class="btn btn-gold">Host Remote</button>
+          <button id="open-join-remote-btn" class="btn btn-gold">&#x1F510; Host Remote</button>
         </div>
       </div>
 
@@ -710,13 +720,17 @@
             ROOM: <span id="host-room-code" class="font-mono">----</span>
           </span>
           <span class="pill" id="host-net-status">Connecting...</span>
+          <select id="host-topbar-broker" class="select" style="width:auto; padding:4px 8px; font-size:0.74rem;" title="Switch Relay Broker">
+            <option value="0">Broker 0: EMQX</option>
+            <option value="1">Broker 1: HiveMQ</option>
+            <option value="2">Broker 2: Mosquitto</option>
+          </select>
           <span class="pill" id="host-connected-count">0 Phones</span>
-          <span class="pill pill-gold" id="host-remote-badge">0 Remotes</span>
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
-          <button id="host-invite-btn" class="btn btn-sm btn-primary">Player QR</button>
-          <button id="host-remote-setup-btn" class="btn btn-sm btn-gold">Host Remote</button>
+          <button id="host-invite-btn" class="btn btn-sm btn-primary">&#x1F4F1; Player QR</button>
+          <button id="host-remote-setup-btn" class="btn btn-sm btn-gold">&#x1F510; Host Remote</button>
           <button id="host-players-btn" class="btn btn-sm">Players</button>
           <button id="host-fj-btn" class="btn btn-sm">Final Jeopardy</button>
         </div>
@@ -731,7 +745,7 @@
       <div id="buzzer-join-panel" class="phone-shell">
         <div class="card w-full flex-col gap-4" style="text-align:left;">
           <div>
-            <div class="pill pill-live" style="margin-bottom:8px;">Phone Buzzer</div>
+            <div class="pill pill-live" style="margin-bottom:8px;">&#x1F514; Phone Buzzer</div>
             <h2 style="margin:0;">Join Live Game</h2>
             <p class="text-muted" style="margin:4px 0 0; font-size:0.85rem;">Tap to buzz in and answer out loud!</p>
           </div>
@@ -746,8 +760,9 @@
           <div>
             <label class="label">Relay Broker</label>
             <select id="buzzer-broker-select" class="select">
-              <option value="emqx">EMQX WSS (Primary)</option>
-              <option value="hivemq">HiveMQ WSS (Backup)</option>
+              <option value="0">0: EMQX WSS (Primary)</option>
+              <option value="1">1: HiveMQ WSS (Backup)</option>
+              <option value="2">2: Mosquitto WSS (Backup 2)</option>
             </select>
           </div>
           <button id="buzzer-connect-btn" class="btn btn-primary btn-lg w-full">Join Buzzer</button>
@@ -775,7 +790,7 @@
         </button>
 
         <div id="buzzer-status-msg" class="text-muted" style="font-size:0.88rem; font-weight:600;"></div>
-        <button id="buzzer-switch-broker-btn" class="btn btn-xs hidden" style="margin-top:10px;">Switch Broker &amp; Retry</button>
+        <button id="buzzer-switch-broker-btn" class="btn btn-xs hidden" style="margin-top:10px;">Try Next Broker</button>
       </div>
     </section>
 
@@ -785,7 +800,7 @@
       <div id="remote-login-panel" class="phone-shell">
         <div class="card w-full flex-col gap-4" style="text-align:left;">
           <div>
-            <div class="pill pill-gold" style="margin-bottom:8px;">Password Protected</div>
+            <div class="pill pill-gold" style="margin-bottom:8px;">&#x1F510; Password Protected</div>
             <h2 style="margin:0;">Private Host Remote</h2>
             <p class="text-muted" style="margin:4px 0 0; font-size:0.85rem;">Full Answer Sheet, Buzzer Lock/Unlock, Score Controls &amp; Kick Players.</p>
           </div>
@@ -794,33 +809,33 @@
             <input id="remote-room-input" class="input font-mono" maxlength="6" placeholder="ABCD" style="text-transform:uppercase; font-size:1.15rem; letter-spacing:0.15em;" />
           </div>
           <div>
-            <label class="label">Host Password</label>
+            <label class="label">Host Password (Default: 1234)</label>
             <div class="flex gap-2">
-              <input id="remote-pass-input" type="password" class="input" placeholder="Default: 1234" />
+              <input id="remote-pass-input" type="password" class="input" placeholder="Enter host password" />
               <button id="remote-login-toggle-pass" class="btn btn-sm" type="button">Show</button>
             </div>
           </div>
           <div>
             <label class="label">Relay Broker</label>
             <select id="remote-broker-select" class="select">
-              <option value="emqx">EMQX WSS (Primary)</option>
-              <option value="hivemq">HiveMQ WSS (Backup)</option>
+              <option value="0">0: EMQX WSS (Primary)</option>
+              <option value="1">1: HiveMQ WSS (Backup)</option>
+              <option value="2">2: Mosquitto WSS (Backup 2)</option>
             </select>
           </div>
           <button id="remote-connect-btn" class="btn btn-gold btn-lg w-full">Unlock Host Remote</button>
           <div id="remote-login-status" class="pill" style="align-self:flex-start;">Ready to connect</div>
-          <button id="remote-switch-broker-btn" class="btn btn-sm hidden">Switch Broker &amp; Retry</button>
+          <button id="remote-switch-broker-btn" class="btn btn-sm hidden">Try Next Broker</button>
         </div>
       </div>
 
-      <!-- Active 4-Tab Remote Deck -->
+      <!-- Active 4-Tab Remote Deck (ONLY shown after valid non-empty rstate arrives!) -->
       <div id="remote-active-panel" class="remote-deck hidden">
         <!-- Sticky Top Bar -->
         <div class="remote-sticky-header">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="pill pill-success" id="remote-conn-pill"><span class="dot dot-pulse"></span> Live</span>
+            <span class="pill pill-success" id="remote-sync-pill"><span class="dot dot-pulse"></span> Synced</span>
             <span class="pill font-mono" id="remote-room-badge">----</span>
-            <span class="pill" id="remote-top-buzz-pill">Buzzers: Idle</span>
           </div>
           <div class="flex items-center gap-1">
             <button id="remote-top-buzz-toggle" class="btn btn-xs btn-success hidden">Unlock Buzzers</button>
@@ -847,8 +862,8 @@
             <div id="remote-played-tile-bar" class="card card-sm hidden flex items-center justify-between gap-2 flex-wrap" style="border-color:var(--gold);">
               <span id="remote-played-tile-label" style="font-size:0.82rem; font-weight:700;">Played Tile</span>
               <div class="flex gap-2">
-                <button id="remote-played-restore-btn" class="btn btn-xs">Restore Tile</button>
-                <button id="remote-played-reopen-btn" class="btn btn-xs btn-primary">Re-open on TV</button>
+                <button id="remote-played-restore-btn" class="btn btn-xs">Restore</button>
+                <button id="remote-played-reopen-btn" class="btn btn-xs btn-primary">Re-open</button>
               </div>
             </div>
 
@@ -863,7 +878,7 @@
         <div id="remote-tab-live" class="hidden flex-col gap-3">
           <div id="remote-idle-card" class="card text-center flex-col gap-3">
             <div style="font-weight:800; font-size:1.15rem;">Board is Live on TV</div>
-            <div class="text-muted" style="font-size:0.86rem;">Tap any tile in the Board or Answers tab to open a clue on the TV.</div>
+            <div class="text-muted" style="font-size:0.86rem;">Tap any tile in Board or Answers &amp; TV to open a clue on the TV.</div>
             <div class="flex justify-center gap-2 flex-wrap">
               <button id="remote-idle-board-btn" class="btn btn-primary">Go to Board</button>
               <button id="remote-idle-answers-btn" class="btn btn-gold">Full Answer Sheet</button>
@@ -873,6 +888,12 @@
           <!-- Active Clue Controls -->
           <div id="remote-active-clue-wrap" class="hidden flex-col gap-3">
             <div class="card flex-col gap-3">
+              <!-- SECRET ANSWER RIGHT AT TOP -->
+              <div class="secret-answer-card">
+                <div style="font-size:0.72rem; font-weight:800; color:var(--gold); text-transform:uppercase; letter-spacing:0.1em;">SECRET ANSWER</div>
+                <div id="remote-secret-answer" style="font-size:1.45rem; font-weight:800; margin-top:4px; color:#fff;">&mdash;</div>
+              </div>
+
               <div class="flex items-center justify-between flex-wrap gap-2">
                 <span id="remote-clue-meta" class="pill pill-live">CATEGORY &mdash; $400</span>
                 <div class="flex gap-1">
@@ -881,12 +902,6 @@
                 </div>
               </div>
               <div id="remote-clue-text" style="font-size:0.98rem; line-height:1.4;"></div>
-
-              <!-- SECRET ANSWER CARD -->
-              <div class="secret-answer-card">
-                <div style="font-size:0.72rem; font-weight:800; color:var(--gold); text-transform:uppercase; letter-spacing:0.1em;">SECRET ANSWER</div>
-                <div id="remote-secret-answer" style="font-size:1.4rem; font-weight:800; margin-top:4px; color:#fff;">&mdash;</div>
-              </div>
 
               <!-- Live Buzzer Status -->
               <div id="remote-buzzer-banner" class="card card-sm text-center" style="font-weight:800; font-size:1rem;">
@@ -904,22 +919,19 @@
               <div class="flex gap-2 flex-wrap">
                 <button class="btn btn-xs" data-ddpreset="500">$500</button>
                 <button class="btn btn-xs" data-ddpreset="1000">$1,000</button>
-                <button class="btn btn-xs btn-gold" data-ddpreset="max">Max / True DD</button>
+                <button class="btn btn-xs btn-gold" data-ddpreset="max">Max</button>
               </div>
               <button id="remote-dd-lock-btn" class="btn btn-gold btn-lg w-full">Lock Wager &amp; Show Clue on TV</button>
             </div>
 
-            <!-- GIANT LOCK / UNLOCK BUZZER & GRADING CARD -->
+            <!-- BIG BUZZER LOCK/UNLOCK & GRADING CARD -->
             <div class="card flex-col gap-3">
-              <div class="flex gap-2">
-                <button id="remote-unlock-buzz-btn" class="btn btn-success btn-lg" style="flex:1;">&#x1F513; UNLOCK BUZZERS</button>
-                <button id="remote-lock-buzz-btn" class="btn btn-danger btn-lg" style="flex:1;">&#x1F512; LOCK BUZZERS</button>
-              </div>
+              <button id="remote-big-buzz-btn" class="btn btn-success btn-lg w-full">&#x1F513; UNLOCK BUZZERS</button>
 
               <div class="flex items-center justify-between flex-wrap gap-2">
                 <label class="toggle-label">
                   <input type="checkbox" id="remote-live-autoopen-chk" />
-                  Auto-Open Buzzers on New Clues
+                  Auto-Open Buzzers
                 </label>
                 <button id="remote-clear-buzz-btn" class="btn btn-xs">Clear Buzz</button>
               </div>
@@ -968,7 +980,7 @@
           </div>
         </div>
 
-        <!-- TAB 3: PLAYERS (POINTS & KICK) -->
+        <!-- TAB 3: PLAYERS (STATIC ADD INPUT + DYNAMIC LIST) -->
         <div id="remote-tab-players" class="hidden flex-col gap-3">
           <div class="card card-sm flex-col gap-3">
             <div class="flex items-center justify-between flex-wrap gap-2">
@@ -983,9 +995,9 @@
           <div id="remote-players-list" class="flex-col gap-3"></div>
         </div>
 
-        <!-- TAB 4: FULL ANSWER SHEET & TV CONTROLS -->
+        <!-- TAB 4: FULL PRIVATE ANSWER SHEET (TOP) & TV SHOW CONTROLS (BOTTOM) -->
         <div id="remote-tab-answers" class="hidden flex-col gap-3">
-          <!-- FULL PRIVATE ANSWER SHEET AT TOP (Persistent Search & Filter Bar) -->
+          <!-- Static Search & Category Filter Header (never wiped on sync!) -->
           <div class="card card-sm flex-col gap-2">
             <div style="font-weight:800; font-size:1.05rem; color:var(--gold);">Full Private Answer Sheet</div>
             <input id="remote-sheet-search" class="input" style="padding:8px 12px;" placeholder="Search categories, clues, or answers..." />
@@ -993,7 +1005,7 @@
           </div>
           <div id="remote-sheet-container" class="flex-col gap-3"></div>
 
-          <!-- TV SHOW CONTROLS -->
+          <!-- TV Show Controls -->
           <div class="card card-sm flex-col gap-3" style="margin-top:8px;">
             <div style="font-weight:800; font-size:1rem;">TV Show Controls</div>
             <div class="flex gap-2 flex-wrap">
@@ -1205,12 +1217,16 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: TV PLAYERS (KICK-ONLY, NO SCORE CONTROLS) ==================== -->
+  <!-- ==================== MODAL: TV PLAYERS (ADD / KICK ONLY, NO SCORE CONTROLS) ==================== -->
   <div id="modal-tv-players" class="modal-backdrop hidden">
     <div class="modal-box" style="max-width:480px;">
       <div class="flex items-center justify-between" style="margin-bottom:14px;">
-        <h3 style="margin:0;">Manage Roster (Kick Only)</h3>
+        <h3 style="margin:0;">Manage Roster (No Score Controls)</h3>
         <button id="tvp-close-btn" class="btn btn-sm">Close</button>
+      </div>
+      <div class="flex gap-2" style="margin-bottom:12px;">
+        <input id="tvp-add-input" class="input" style="padding:8px 10px;" placeholder="Add player name..." maxlength="24" />
+        <button id="tvp-add-btn" class="btn btn-sm btn-primary">+ Add</button>
       </div>
       <div id="tvp-list" class="flex-col gap-2"></div>
     </div>
@@ -1220,7 +1236,7 @@
   <div id="modal-invite" class="modal-backdrop hidden">
     <div class="modal-box text-center" style="max-width:500px;">
       <div class="flex items-center justify-between" style="margin-bottom:14px;">
-        <h3 style="margin:0;">Scan to Join as Player Buzzer</h3>
+        <h3 style="margin:0;">&#x1F4F1; Scan to Join as Player Buzzer</h3>
         <button id="invite-close-btn" class="btn btn-sm">Close</button>
       </div>
       <div class="flex-col items-center gap-4">
@@ -1237,8 +1253,9 @@
         <div class="w-full" style="text-align:left; border-top:1px solid var(--border); padding-top:12px;">
           <label class="label">Relay Broker</label>
           <select id="host-broker-select" class="select">
-            <option value="emqx">EMQX WSS (Primary)</option>
-            <option value="hivemq">HiveMQ WSS (Backup)</option>
+            <option value="0">0: EMQX WSS (Primary)</option>
+            <option value="1">1: HiveMQ WSS (Backup)</option>
+            <option value="2">2: Mosquitto WSS (Backup 2)</option>
           </select>
         </div>
       </div>
@@ -1249,12 +1266,12 @@
   <div id="modal-remote-setup" class="modal-backdrop hidden">
     <div class="modal-box" style="max-width:500px;">
       <div class="flex items-center justify-between" style="margin-bottom:14px;">
-        <h3 style="margin:0;">Private Host Remote Setup</h3>
+        <h3 style="margin:0;">&#x1F510; Private Host Remote Setup</h3>
         <button id="rs-close-btn" class="btn btn-sm">Close</button>
       </div>
       <div class="flex-col gap-4">
         <p class="text-muted" style="margin:0; font-size:0.85rem;">
-          Set your secret Host Password (default: <strong>1234</strong>). Changing it immediately disconnects any active remote.
+          Set your secret Host Password (default: <strong>1234</strong>). Changing it clears the old retained channel and disconnects active remotes.
         </p>
         <div>
           <label class="label">Host Password</label>
@@ -1269,7 +1286,7 @@
           <div class="text-muted" style="font-size:0.76rem;">Password is NEVER included in this QR code or URL.</div>
           <div class="flex gap-2 w-full">
             <button id="rs-copy-link-btn" class="btn btn-sm" style="flex:1;">Copy Remote Link</button>
-            <button id="rs-test-tab-btn" class="btn btn-sm btn-primary" style="flex:1;">Open Remote in New Tab (Test Now)</button>
+            <button id="rs-test-tab-btn" class="btn btn-sm btn-primary" style="flex:1;">Open Test Remote in New Tab</button>
           </div>
         </div>
       </div>
@@ -1281,21 +1298,41 @@
     <img id="lightbox-img" alt="Zoomed image hint" />
   </div>
 
-  <!-- ==================== SINGLE CLEAN APPLICATION SCRIPT ==================== -->
+  <!-- ==================== APPLICATION SCRIPT (jhs10 RETAINED ARCHITECTURE) ==================== -->
   <script>
     (function () {
       'use strict';
 
       /* ========================================================================
-         1. SAFE STORAGE (Synchronous Boot + Non-Blocking IndexedDB)
+         1. DETERMINISTIC SYNCHRONOUS HASH (No crypto.subtle required)
          ======================================================================== */
-      const LS_GAMES_KEY = 'jhs_games_v9';
-      const LS_OLD_KEYS = ['jhs_games_v8', 'jhs_games_v7', 'jhs_games_v3', 'jhs_games_v2'];
-      const LS_PLAYERS_KEY = 'jhs_players_v9';
-      const LS_THEME_KEY = 'jhs_theme_v9';
-      const SS_ROOM_KEY = 'jhs_session_room_v9';
-      const LS_REMOTE_PASS_KEY = 'jhs_remote_pass_v9';
-      const IDB_NAME = 'JeopardyHostStudioDB';
+      function hashStr(str) {
+        let h1 = 0x811c9dc5;
+        let h2 = 0x9e3779b9;
+        for (let i = 0; i < str.length; i++) {
+          const ch = str.charCodeAt(i);
+          h1 ^= ch;
+          h1 = Math.imul(h1, 0x01000193);
+          h2 ^= (ch + i);
+          h2 = Math.imul(h2, 0x85ebca6b);
+        }
+        return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+      }
+
+      function computeAuthTag(roomCode, password) {
+        return hashStr(String(roomCode || '').trim().toUpperCase() + '::' + String(password || '').trim());
+      }
+
+      /* ========================================================================
+         2. SAFE STORAGE (IndexedDB JeopardyHostStudioDB_v10 + localStorage)
+         ======================================================================== */
+      const LS_GAMES_KEY = 'jhs_games_v10';
+      const LS_OLD_KEYS = ['jhs_games_v9', 'jhs_games_v8', 'jhs_games_v7', 'jhs_games_v3', 'jhs_games_v2'];
+      const LS_PLAYERS_KEY = 'jhs_players_v10';
+      const LS_THEME_KEY = 'jhs_theme_v10';
+      const SS_ROOM_KEY = 'jhs_session_room_v10';
+      const LS_REMOTE_PASS_KEY = 'jhs_remote_pass_v10';
+      const IDB_NAME = 'JeopardyHostStudioDB_v10';
       const IDB_STORE = 'kv';
 
       function safeLSGet(key, fallback) {
@@ -1368,7 +1405,7 @@
       }
 
       /* ========================================================================
-         2. SAMPLE BOARD & APPLICATION STATE
+         3. SAMPLE BOARD & APPLICATION STATE
          ======================================================================== */
       function createSampleGame() {
         return {
@@ -1511,39 +1548,35 @@
         qrModalOpen: false,
         fjState: { active: false, stage: 1, answerRevealed: false, wagers: {}, graded: {} },
         scoreHistory: [],
-        stateVersion: 1,
         autoOpenBuzzers: false,
         roomCode: safeSSGet(SS_ROOM_KEY, null) || generateRoomCode(),
         hostPassword: safeLSGet(LS_REMOTE_PASS_KEY, '1234'),
-        activeBroker: 'emqx',
+        brokerIndex: 0,
         connectedPhones: new Map(),
-        authenticatedRemotes: new Map(),
         tvPendingKickId: null,
 
         // Player Phone Buzzer State
         playerId: 'pl-' + Math.random().toString(36).slice(2, 9),
         buzzerRoom: '',
         buzzerName: '',
-        buzzerBroker: 'emqx',
+        buzzerBrokerIndex: 0,
         buzzerKicked: false,
-        buzzerRetryTimer: null,
         buzzerHeardHost: false,
+        buzzerTimeout: null,
 
         // Private Host Remote State
-        remoteId: 'rm-' + Math.random().toString(36).slice(2, 9),
+        remoteReqId: 'rq-' + Math.random().toString(36).slice(2, 8),
         remoteRoom: '',
-        remoteBroker: 'emqx',
-        remotePasswordUsed: '',
+        remoteBrokerIndex: 0,
+        remoteAuthTag: '',
         remoteUnlocked: false,
-        remoteAuthRetryTimer: null,
-        remoteAuthAttempts: 0,
-        remoteLastVersion: -1,
+        remoteProbeTimer: null,
         remoteState: null,
         remoteActiveTab: 'board',
         remoteSelectedPlayedTile: null,
         customPointsByPlayer: {},
         confirmKickId: null,
-        remoteResetConfirm: null,
+        remoteResetConfirm: false,
         activeCategoryFilter: 'ALL',
         searchQuery: ''
       };
@@ -1551,7 +1584,7 @@
       safeSSSet(SS_ROOM_KEY, state.roomCode);
 
       /* ========================================================================
-         3. WEB AUDIO API SOUND EFFECTS
+         4. WEB AUDIO API SOUND EFFECTS
          ======================================================================== */
       let audioCtx = null;
       function getAudioCtx() {
@@ -1617,7 +1650,7 @@
       };
 
       /* ========================================================================
-         4. UTILITIES (Toast, Clipboard, Image Compression, QR)
+         5. UTILITIES (Toast, Clipboard, Image Compression, QR)
          ======================================================================== */
       const $ = (id) => document.getElementById(id);
 
@@ -1737,18 +1770,19 @@
       }
 
       /* ========================================================================
-         5. DUAL-CHANNEL REAL-TIME ENGINE (jhs_v9 MQTT + BroadcastChannel)
+         6. RETAINED MQTT (jhs10) + BROADCASTCHANNEL ENGINE WITH 3-BROKER FAILOVER
          ======================================================================== */
-      const BROKERS = {
-        emqx: 'wss://broker.emqx.io:8084/mqtt',
-        hivemq: 'wss://broker.hivemq.com:8884/mqtt'
-      };
+      const BROKERS = [
+        { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
+        { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
+        { name: 'Mosquitto', url: 'wss://test.mosquitto.org:8081/mqtt' }
+      ];
 
       function ensureMqttLoaded() {
         return new Promise((resolve) => {
           if (typeof window.mqtt !== 'undefined') return resolve(true);
           const s = document.createElement('script');
-          s.src = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';
+          s.src = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js';
           s.onload = () => resolve(typeof window.mqtt !== 'undefined');
           s.onerror = () => resolve(false);
           document.head.appendChild(s);
@@ -1761,13 +1795,12 @@
         bc: null,
         mode: null,
         room: '',
-        broker: 'emqx',
-        pingTimer: null,
+        brokerIndex: 0,
         failoverTimer: null,
-        subs: [],
+        subs: new Set(),
+        onMsgCb: null,
 
         disconnect() {
-          if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
           if (this.failoverTimer) { clearTimeout(this.failoverTimer); this.failoverTimer = null; }
           if (this.client) {
             try { this.client.end(true); } catch (e) {}
@@ -1777,15 +1810,19 @@
             try { this.bc.close(); } catch (e) {}
             this.bc = null;
           }
+          this.subs.clear();
         },
 
         topic(room, suffix) {
-          return `jhs_v9/${room.toUpperCase()}/${suffix}`;
+          return `jhs10/${String(room || '').toUpperCase()}/${suffix}`;
         },
 
-        publish(topic, payload) {
+        publish(topic, payload, opts = {}) {
+          const isClear = payload === '';
+          const str = isClear ? '' : JSON.stringify(payload);
           let sent = false;
-          if (this.bc) {
+
+          if (this.bc && !isClear) {
             try {
               this.bc.postMessage({ topic, payload });
               sent = true;
@@ -1793,107 +1830,130 @@
           }
           if (this.client && this.client.connected) {
             try {
-              this.client.publish(topic, JSON.stringify(payload), { qos: 0 });
+              this.client.publish(topic, str, {
+                qos: opts.qos !== undefined ? opts.qos : (opts.retain ? 1 : 0),
+                retain: !!opts.retain
+              });
               sent = true;
             } catch (e) {}
           }
           return sent;
         },
 
-        setupBC(room, allowedTopics, onMessage) {
+        subscribe(topic) {
+          this.subs.add(topic);
+          if (this.client && this.client.connected) {
+            try { this.client.subscribe(topic, { qos: 1 }); } catch (e) {}
+          }
+        },
+
+        unsubscribe(topic) {
+          this.subs.delete(topic);
+          if (this.client && this.client.connected) {
+            try { this.client.unsubscribe(topic); } catch (e) {}
+          }
+        },
+
+        setupBC(room) {
           if (typeof BroadcastChannel === 'undefined') return;
           try {
-            this.bc = new BroadcastChannel('jhs_v9_bc_' + room.toUpperCase());
+            this.bc = new BroadcastChannel('jhs10_bc_' + String(room || '').toUpperCase());
             this.bc.onmessage = (ev) => {
-              const data = ev.data;
-              if (!data || !data.topic || !data.payload) return;
-              if (allowedTopics.includes(data.topic)) {
-                onMessage && onMessage(data.payload);
+              const d = ev.data;
+              if (!d || !d.topic || !d.payload) return;
+              if (this.subs.has(d.topic)) {
+                this.onMsgCb && this.onMsgCb(d.topic, d.payload);
               }
             };
           } catch (e) {}
         },
 
-        async connectHost(room, broker, onMessage, onStatus) {
+        async connectHost(room, brokerIdx, authTag, onMessage, onStatus) {
           this.disconnect();
           this.mode = 'host';
           this.room = room.toUpperCase();
-          this.broker = broker || 'emqx';
-          state.activeBroker = this.broker;
+          this.brokerIndex = Math.max(0, Math.min(BROKERS.length - 1, Number(brokerIdx) || 0));
+          this.onMsgCb = onMessage;
+          state.brokerIndex = this.brokerIndex;
 
-          const hostInTopic = this.topic(this.room, 'to_host');
-          this.setupBC(this.room, [hostInTopic], onMessage);
-
-          // Start 3s lightweight ping immediately (works over BroadcastChannel + MQTT)
-          this.pingTimer = setInterval(() => {
-            this.publish(this.topic(this.room, 'ping'), { type: 'PING', room: this.room, ts: Date.now() });
-          }, 3000);
+          const tPcmd = this.topic(this.room, 'pcmd');
+          const tRcmd = this.topic(this.room, `rcmd/${authTag}`);
+          const tProbe = this.topic(this.room, 'auth_probe');
+          this.subs = new Set([tPcmd, tRcmd, tProbe]);
+          this.setupBC(this.room);
 
           const hasMqtt = await ensureMqttLoaded();
           if (!hasMqtt) {
             onStatus && onStatus('Local Tab Sync Only');
+            publishRetainedHostStates();
             return;
           }
 
-          const url = BROKERS[this.broker] || BROKERS.emqx;
-          onStatus && onStatus(`Connecting (${this.broker.toUpperCase()})...`);
+          const b = BROKERS[this.brokerIndex];
+          onStatus && onStatus(`Connecting (${b.name})...`);
           let connectedOnce = false;
 
           try {
-            const client = window.mqtt.connect(url, {
-              clientId: `jhs9_host_${this.room}_${Math.random().toString(36).slice(2, 6)}`,
+            const client = window.mqtt.connect(b.url, {
+              clientId: `jhs10_host_${this.room}_${Math.random().toString(36).slice(2, 6)}`,
               clean: true,
-              connectTimeout: 5000,
+              connectTimeout: 5500,
               reconnectPeriod: 2500
             });
             this.client = client;
 
-            if (this.broker === 'emqx') {
+            // Automatic broker failover on initial connect failure
+            if (this.brokerIndex < BROKERS.length - 1) {
               this.failoverTimer = setTimeout(() => {
                 if (!connectedOnce && this.mode === 'host') {
-                  state.activeBroker = 'hivemq';
-                  const sel = $('host-broker-select');
-                  if (sel) sel.value = 'hivemq';
-                  this.connectHost(this.room, 'hivemq', onMessage, onStatus);
+                  const nextIdx = this.brokerIndex + 1;
+                  state.brokerIndex = nextIdx;
+                  const topSel = $('host-topbar-broker');
+                  const modSel = $('host-broker-select');
+                  if (topSel) topSel.value = String(nextIdx);
+                  if (modSel) modSel.value = String(nextIdx);
+                  this.connectHost(this.room, nextIdx, computeAuthTag(this.room, state.hostPassword), onMessage, onStatus);
                 }
-              }, 5000);
+              }, 5500);
             }
 
             client.on('connect', () => {
               connectedOnce = true;
               if (this.failoverTimer) { clearTimeout(this.failoverTimer); this.failoverTimer = null; }
-              client.subscribe(hostInTopic);
-              onStatus && onStatus(`Live (${this.broker.toUpperCase()})`);
-              broadcastHostState();
+              this.subs.forEach((t) => client.subscribe(t, { qos: 1 }));
+              onStatus && onStatus(`Live (${b.name})`);
+              publishRetainedHostStates();
             });
 
-            client.on('message', (t, buf) => {
+            client.on('message', (topic, buf) => {
+              const raw = buf ? buf.toString() : '';
+              if (!raw) return;
               try {
-                const msg = JSON.parse(buf.toString());
-                onMessage && onMessage(msg);
+                const msg = JSON.parse(raw);
+                onMessage && onMessage(topic, msg);
               } catch (e) {}
             });
 
-            client.on('reconnect', () => onStatus && onStatus('Reconnecting...'));
-            client.on('error', () => onStatus && onStatus('Broker error...'));
+            client.on('reconnect', () => onStatus && onStatus(`Reconnecting (${b.name})...`));
+            client.on('error', () => onStatus && onStatus(`Broker error (${b.name})`));
           } catch (e) {
             onStatus && onStatus('Local Tab Sync Only');
           }
         },
 
-        async connectClient(mode, room, broker, subSuffixes, onMessage, onStatus, onReady) {
+        async connectClient(mode, room, brokerIdx, subSuffixes, onMessage, onStatus, onReady) {
           this.disconnect();
           this.mode = mode;
           this.room = room.toUpperCase();
-          this.broker = broker || 'emqx';
+          this.brokerIndex = Math.max(0, Math.min(BROKERS.length - 1, Number(brokerIdx) || 0));
+          this.onMsgCb = onMessage;
 
           const fullTopics = subSuffixes.map((s) => this.topic(this.room, s));
-          this.setupBC(this.room, fullTopics, onMessage);
+          this.subs = new Set(fullTopics);
+          this.setupBC(this.room);
 
-          // Trigger ready immediately so BroadcastChannel same-device tabs connect in <50ms
           if (this.bc) {
-            onStatus && onStatus('Local Tab Connected...');
-            setTimeout(() => onReady && onReady('bc'), 80);
+            setTimeout(() => onReady && onReady('bc'), 60);
           }
 
           const hasMqtt = await ensureMqttLoaded();
@@ -1902,12 +1962,12 @@
             return;
           }
 
-          const url = BROKERS[this.broker] || BROKERS.emqx;
-          onStatus && onStatus(`Connecting (${this.broker.toUpperCase()})...`);
+          const b = BROKERS[this.brokerIndex];
+          onStatus && onStatus(`Connecting (${b.name})...`);
 
           try {
-            const client = window.mqtt.connect(url, {
-              clientId: `jhs9_${mode}_${Math.random().toString(36).slice(2, 8)}`,
+            const client = window.mqtt.connect(b.url, {
+              clientId: `jhs10_${mode}_${Math.random().toString(36).slice(2, 8)}`,
               clean: true,
               connectTimeout: 5500,
               reconnectPeriod: 2500
@@ -1915,20 +1975,22 @@
             this.client = client;
 
             client.on('connect', () => {
-              fullTopics.forEach((t) => client.subscribe(t));
-              onStatus && onStatus(`Connected (${this.broker.toUpperCase()})`);
+              this.subs.forEach((t) => client.subscribe(t, { qos: 1 }));
+              onStatus && onStatus(`Connected (${b.name}) — Waiting for TV state...`);
               onReady && onReady('mqtt');
             });
 
-            client.on('message', (t, buf) => {
+            client.on('message', (topic, buf) => {
+              const raw = buf ? buf.toString() : '';
+              if (!raw) return;
               try {
-                const msg = JSON.parse(buf.toString());
-                onMessage && onMessage(msg);
+                const msg = JSON.parse(raw);
+                onMessage && onMessage(topic, msg);
               } catch (e) {}
             });
 
-            client.on('reconnect', () => onStatus && onStatus('Reconnecting...'));
-            client.on('error', () => onStatus && onStatus('Broker error...'));
+            client.on('reconnect', () => onStatus && onStatus(`Reconnecting (${b.name})...`));
+            client.on('error', () => onStatus && onStatus(`Broker error (${b.name})`));
           } catch (e) {
             onStatus && onStatus('Connection error');
           }
@@ -1936,7 +1998,7 @@
       };
 
       /* ========================================================================
-         6. VIEW NAVIGATION & THEME
+         7. VIEW NAVIGATION & THEME
          ======================================================================== */
       function applyTheme(theme) {
         state.theme = theme || 'midnight';
@@ -1962,57 +2024,61 @@
       }
 
       /* ========================================================================
-         7. HOME / LOBBY RENDERING
+         8. HOME / LOBBY RENDERING
          ======================================================================== */
       function renderHome() {
-        const list = $('games-list');
-        if (list) {
-          list.innerHTML = '';
-          state.games.forEach((g) => {
-            const catCount = (g.categories || []).length;
-            const clueCount = (g.categories || []).reduce((acc, c) => acc + (c.clues ? c.clues.length : 0), 0);
-            const card = document.createElement('div');
-            card.className = 'card flex-col justify-between gap-3';
-            card.innerHTML = `
-              <div>
-                <span class="pill">${catCount} Cats &bull; ${clueCount} Clues</span>
-                <h3 style="margin:10px 0 4px; font-size:1.12rem;">${escapeHtml(g.title)}</h3>
-                <div class="text-muted" style="font-size:0.8rem;">
-                  ${(g.categories || []).slice(0, 4).map((c) => escapeHtml(c.name)).join(' &bull; ')}
+        try {
+          const list = $('games-list');
+          if (list) {
+            list.innerHTML = '';
+            state.games.forEach((g) => {
+              const catCount = (g.categories || []).length;
+              const clueCount = (g.categories || []).reduce((acc, c) => acc + (c.clues ? c.clues.length : 0), 0);
+              const card = document.createElement('div');
+              card.className = 'card flex-col justify-between gap-3';
+              card.innerHTML = `
+                <div>
+                  <span class="pill">${catCount} Cats &bull; ${clueCount} Clues</span>
+                  <h3 style="margin:10px 0 4px; font-size:1.12rem;">${escapeHtml(g.title)}</h3>
+                  <div class="text-muted" style="font-size:0.8rem;">
+                    ${(g.categories || []).slice(0, 4).map((c) => escapeHtml(c.name)).join(' &bull; ')}
+                  </div>
                 </div>
-              </div>
-              <div class="flex items-center gap-2 flex-wrap" style="margin-top:8px;">
-                <button class="btn btn-primary btn-sm" data-action="host" data-id="${g.id}">Host Live</button>
-                <button class="btn btn-sm" data-action="edit" data-id="${g.id}">Edit</button>
-                <button class="btn btn-sm" data-action="dup" data-id="${g.id}">Duplicate</button>
-                <button class="btn btn-sm" data-action="export" data-id="${g.id}">Export</button>
-                <button class="btn btn-sm btn-danger" data-action="del" data-id="${g.id}">Delete</button>
-              </div>
-            `;
-            list.appendChild(card);
-          });
-        }
-        renderPlayersSetup();
+                <div class="flex items-center gap-2 flex-wrap" style="margin-top:8px;">
+                  <button class="btn btn-primary btn-sm" data-action="host" data-id="${g.id}">Host Live</button>
+                  <button class="btn btn-sm" data-action="edit" data-id="${g.id}">Edit</button>
+                  <button class="btn btn-sm" data-action="dup" data-id="${g.id}">Duplicate</button>
+                  <button class="btn btn-sm" data-action="export" data-id="${g.id}">Export</button>
+                  <button class="btn btn-sm btn-danger" data-action="del" data-id="${g.id}">Delete</button>
+                </div>
+              `;
+              list.appendChild(card);
+            });
+          }
+          renderPlayersSetup();
+        } catch (e) {}
       }
 
       function renderPlayersSetup() {
-        const list = $('players-setup-list');
-        if (!list) return;
-        list.innerHTML = '';
-        state.players.forEach((p, idx) => {
-          const row = document.createElement('div');
-          row.className = 'flex items-center gap-2';
-          row.innerHTML = `
-            <input class="input" style="flex:1; padding:8px 10px;" value="${escapeHtml(p.name)}" data-pidx="${idx}" data-pfield="name" placeholder="Player name" />
-            <input class="input font-mono text-center" style="width:46px; padding:8px 4px; text-transform:uppercase;" maxlength="1" value="${escapeHtml(p.key || '')}" data-pidx="${idx}" data-pfield="key" title="Keyboard Buzzer Key" />
-            <button class="btn btn-sm btn-danger" data-pdel="${idx}" title="Remove">&times;</button>
-          `;
-          list.appendChild(row);
-        });
+        try {
+          const list = $('players-setup-list');
+          if (!list) return;
+          list.innerHTML = '';
+          state.players.forEach((p, idx) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-2';
+            row.innerHTML = `
+              <input class="input" style="flex:1; padding:8px 10px;" value="${escapeHtml(p.name)}" data-pidx="${idx}" data-pfield="name" placeholder="Player name" />
+              <input class="input font-mono text-center" style="width:46px; padding:8px 4px; text-transform:uppercase;" maxlength="1" value="${escapeHtml(p.key || '')}" data-pidx="${idx}" data-pfield="key" title="Keyboard Buzzer Key" />
+              <button class="btn btn-sm btn-danger" data-pdel="${idx}" title="Remove">&times;</button>
+            `;
+            list.appendChild(row);
+          });
+        } catch (e) {}
       }
 
       /* ========================================================================
-         8. BOARD EDITOR & DRAG-AND-DROP IMAGE HINTS
+         9. BOARD EDITOR & DRAG-AND-DROP IMAGE HINTS
          ======================================================================== */
       function openEditor(gameId) {
         const found = state.games.find((g) => g.id === gameId);
@@ -2025,59 +2091,61 @@
       }
 
       function renderEditorBoard() {
-        const g = state.editingGame;
-        const container = $('editor-board-container');
-        if (!g || !container) return;
-        const cols = g.categories.length;
-        container.style.gridTemplateColumns = `84px repeat(${cols}, minmax(145px, 1fr))`;
-        container.innerHTML = '';
+        try {
+          const g = state.editingGame;
+          const container = $('editor-board-container');
+          if (!g || !container) return;
+          const cols = g.categories.length;
+          container.style.gridTemplateColumns = `84px repeat(${cols}, minmax(145px, 1fr))`;
+          container.innerHTML = '';
 
-        const corner = document.createElement('div');
-        corner.className = 'flex items-center justify-center text-muted';
-        corner.style.fontSize = '0.74rem';
-        corner.textContent = 'VALUES';
-        container.appendChild(corner);
-
-        g.categories.forEach((cat, cIdx) => {
-          const inp = document.createElement('input');
-          inp.className = 'input text-center';
-          inp.style.fontWeight = '700';
-          inp.value = cat.name;
-          inp.placeholder = `Category ${cIdx + 1}`;
-          inp.addEventListener('input', (e) => { g.categories[cIdx].name = e.target.value; });
-          container.appendChild(inp);
-        });
-
-        g.values.forEach((val, rIdx) => {
-          const valInp = document.createElement('input');
-          valInp.type = 'number';
-          valInp.step = '100';
-          valInp.className = 'input font-mono text-center text-gold';
-          valInp.style.fontWeight = '800';
-          valInp.value = val;
-          valInp.addEventListener('input', (e) => { g.values[rIdx] = Number(e.target.value) || 0; });
-          container.appendChild(valInp);
+          const corner = document.createElement('div');
+          corner.className = 'flex items-center justify-center text-muted';
+          corner.style.fontSize = '0.74rem';
+          corner.textContent = 'VALUES';
+          container.appendChild(corner);
 
           g.categories.forEach((cat, cIdx) => {
-            const c = cat.clues[rIdx] || { clue: '', answer: '', dd: false, imageData: '', imageUrl: '' };
-            const hasImg = Boolean(c.imageData || c.imageUrl);
-            const cell = document.createElement('div');
-            cell.className = 'editor-cell flex-col justify-between gap-1';
-            cell.innerHTML = `
-              <div class="flex items-center justify-between gap-1">
-                <span class="font-mono text-gold" style="font-size:0.74rem; font-weight:800;">$${val}</span>
-                <div class="flex gap-1">
-                  ${c.dd ? '<span class="pill pill-gold" style="padding:1px 6px; font-size:0.64rem;">DD</span>' : ''}
-                  ${hasImg ? '<span class="pill pill-live" style="padding:1px 6px; font-size:0.64rem;">IMG</span>' : ''}
-                </div>
-              </div>
-              <div class="truncate" style="font-size:0.8rem; margin-top:4px;">${escapeHtml(c.clue || 'Click to edit clue...')}</div>
-              <div class="truncate text-muted" style="font-size:0.72rem;">${escapeHtml(c.answer || 'No answer')}</div>
-            `;
-            cell.addEventListener('click', () => openClueEditorModal(cIdx, rIdx));
-            container.appendChild(cell);
+            const inp = document.createElement('input');
+            inp.className = 'input text-center';
+            inp.style.fontWeight = '700';
+            inp.value = cat.name;
+            inp.placeholder = `Category ${cIdx + 1}`;
+            inp.addEventListener('input', (e) => { g.categories[cIdx].name = e.target.value; });
+            container.appendChild(inp);
           });
-        });
+
+          g.values.forEach((val, rIdx) => {
+            const valInp = document.createElement('input');
+            valInp.type = 'number';
+            valInp.step = '100';
+            valInp.className = 'input font-mono text-center text-gold';
+            valInp.style.fontWeight = '800';
+            valInp.value = val;
+            valInp.addEventListener('input', (e) => { g.values[rIdx] = Number(e.target.value) || 0; });
+            container.appendChild(valInp);
+
+            g.categories.forEach((cat, cIdx) => {
+              const c = cat.clues[rIdx] || { clue: '', answer: '', dd: false, imageData: '', imageUrl: '' };
+              const hasImg = Boolean(c.imageData || c.imageUrl);
+              const cell = document.createElement('div');
+              cell.className = 'editor-cell flex-col justify-between gap-1';
+              cell.innerHTML = `
+                <div class="flex items-center justify-between gap-1">
+                  <span class="font-mono text-gold" style="font-size:0.74rem; font-weight:800;">$${val}</span>
+                  <div class="flex gap-1">
+                    ${c.dd ? '<span class="pill pill-gold" style="padding:1px 6px; font-size:0.64rem;">DD</span>' : ''}
+                    ${hasImg ? '<span class="pill pill-live" style="padding:1px 6px; font-size:0.64rem;">IMG</span>' : ''}
+                  </div>
+                </div>
+                <div class="truncate" style="font-size:0.8rem; margin-top:4px;">${escapeHtml(c.clue || 'Click to edit clue...')}</div>
+                <div class="truncate text-muted" style="font-size:0.72rem;">${escapeHtml(c.answer || 'No answer')}</div>
+              `;
+              cell.addEventListener('click', () => openClueEditorModal(cIdx, rIdx));
+              container.appendChild(cell);
+            });
+          });
+        } catch (e) {}
       }
 
       function updateImagePreviewUI(prefix, imgData, imgUrl) {
@@ -2173,7 +2241,7 @@
       }
 
       /* ========================================================================
-         9. BROADCAST-CLEAN TV HOST MODE
+         10. BROADCAST-CLEAN TV HOST MODE
          ======================================================================== */
       function loadGameIntoHost(gameId, resetScores = false) {
         const found = state.games.find((g) => g.id === gameId);
@@ -2193,6 +2261,7 @@
         }
         $('host-game-title').textContent = state.liveGame.title;
         $('host-room-code').textContent = state.roomCode;
+        $('host-topbar-broker').value = String(state.brokerIndex);
         renderLiveBoard();
         renderLiveScores();
         return true;
@@ -2201,65 +2270,70 @@
       function startHostMode(gameId) {
         if (!loadGameIntoHost(gameId, false)) return;
         switchView('host');
+        const authTag = computeAuthTag(state.roomCode, state.hostPassword);
         net.connectHost(
           state.roomCode,
-          state.activeBroker,
+          state.brokerIndex,
+          authTag,
           handleHostIncomingMessage,
           (status) => { $('host-net-status').textContent = status; }
         );
       }
 
       function renderLiveBoard() {
-        const g = state.liveGame;
-        const grid = $('live-board-grid');
-        if (!g || !grid) return;
-        grid.style.gridTemplateColumns = `repeat(${g.categories.length}, minmax(0, 1fr))`;
-        grid.innerHTML = '';
+        try {
+          const g = state.liveGame;
+          const grid = $('live-board-grid');
+          if (!g || !grid) return;
+          grid.style.gridTemplateColumns = `repeat(${g.categories.length}, minmax(0, 1fr))`;
+          grid.innerHTML = '';
 
-        g.categories.forEach((cat) => {
-          const el = document.createElement('div');
-          el.className = 'board-cat';
-          el.textContent = cat.name;
-          grid.appendChild(el);
-        });
-
-        g.values.forEach((val, rIdx) => {
-          g.categories.forEach((cat, cIdx) => {
-            const key = `${cIdx}-${rIdx}`;
-            const played = state.playedTiles.has(key);
-            const tile = document.createElement('button');
-            tile.className = 'board-tile' + (played ? ' played' : '');
-            tile.textContent = `$${val}`;
-            tile.addEventListener('click', () => {
-              if (!state.playedTiles.has(key)) openLiveClue(cIdx, rIdx);
-            });
-            grid.appendChild(tile);
+          g.categories.forEach((cat) => {
+            const el = document.createElement('div');
+            el.className = 'board-cat';
+            el.textContent = cat.name;
+            grid.appendChild(el);
           });
-        });
+
+          g.values.forEach((val, rIdx) => {
+            g.categories.forEach((cat, cIdx) => {
+              const key = `${cIdx}-${rIdx}`;
+              const played = state.playedTiles.has(key);
+              const tile = document.createElement('button');
+              tile.className = 'board-tile' + (played ? ' played' : '');
+              tile.textContent = `$${val}`;
+              tile.addEventListener('click', () => {
+                if (!state.playedTiles.has(key)) openLiveClue(cIdx, rIdx);
+              });
+              grid.appendChild(tile);
+            });
+          });
+        } catch (e) {}
       }
 
       function renderLiveScores() {
-        const strip = $('live-scores-strip');
-        if (!strip) return;
-        strip.innerHTML = '';
-        const buzzedId = state.activeClue ? state.activeClue.buzzedPlayerId : null;
-        state.players.forEach((p) => {
-          const isOnline = state.connectedPhones.has(p.id);
-          const card = document.createElement('div');
-          card.className = 'score-card' + (p.id === buzzedId ? ' buzzed' : '');
-          card.innerHTML = `
-            <div class="flex items-center justify-center gap-2">
-              ${p.isPhone ? `<span class="dot ${isOnline ? 'text-success dot-pulse' : 'text-muted'}"></span>` : ''}
-              <span class="truncate" style="font-weight:800; font-size:1.05rem;">${escapeHtml(p.name)}</span>
-              ${p.id === buzzedId ? '<span class="pill pill-gold" style="padding:1px 6px; font-size:0.65rem;">BUZZ</span>' : ''}
-            </div>
-            <div class="score-val ${p.score < 0 ? 'text-danger' : 'text-gold'}">${formatMoney(p.score)}</div>
-          `;
-          strip.appendChild(card);
-        });
-        $('host-connected-count').textContent = `${state.connectedPhones.size} Phone${state.connectedPhones.size === 1 ? '' : 's'}`;
-        $('host-remote-badge').textContent = `${state.authenticatedRemotes.size} Remote${state.authenticatedRemotes.size === 1 ? '' : 's'}`;
-        if (!$('modal-tv-players').classList.contains('hidden')) renderTVPlayersModal();
+        try {
+          const strip = $('live-scores-strip');
+          if (!strip) return;
+          strip.innerHTML = '';
+          const buzzedId = state.activeClue ? state.activeClue.buzzedPlayerId : null;
+          state.players.forEach((p) => {
+            const isOnline = state.connectedPhones.has(p.id);
+            const card = document.createElement('div');
+            card.className = 'score-card' + (p.id === buzzedId ? ' buzzed' : '');
+            card.innerHTML = `
+              <div class="flex items-center justify-center gap-2">
+                ${p.isPhone ? `<span class="dot ${isOnline ? 'text-success dot-pulse' : 'text-muted'}"></span>` : ''}
+                <span class="truncate" style="font-weight:800; font-size:1.05rem;">${escapeHtml(p.name)}</span>
+                ${p.id === buzzedId ? '<span class="pill pill-gold" style="padding:1px 6px; font-size:0.65rem;">BUZZ</span>' : ''}
+              </div>
+              <div class="score-val ${p.score < 0 ? 'text-danger' : 'text-gold'}">${formatMoney(p.score)}</div>
+            `;
+            strip.appendChild(card);
+          });
+          $('host-connected-count').textContent = `${state.connectedPhones.size} Phone${state.connectedPhones.size === 1 ? '' : 's'}`;
+          if (!$('modal-tv-players').classList.contains('hidden')) renderTVPlayersModal();
+        } catch (e) {}
       }
 
       function renderTVPlayersModal() {
@@ -2298,7 +2372,7 @@
         } else {
           $('modal-invite').classList.add('hidden');
         }
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function setTVImageZoom(zoomed) {
@@ -2311,7 +2385,7 @@
         } else {
           $('lightbox').classList.add('hidden');
         }
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function openLiveClue(cIdx, rIdx) {
@@ -2329,11 +2403,11 @@
 
         state.activeClue = {
           cIdx, rIdx,
-          category: cat.name,
+          catName: cat.name,
           clue: clueObj.clue,
           answer: clueObj.answer,
           imageSrc: imgSrc,
-          hasImage: Boolean(imgSrc),
+          hasImg: Boolean(imgSrc),
           value,
           isDD: !!clueObj.dd,
           ddLocked: !clueObj.dd,
@@ -2365,7 +2439,7 @@
 
         updateLiveClueBanner();
         $('modal-live-clue').classList.remove('hidden');
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function lockDailyDoubleWager(playerId, wagerAmount) {
@@ -2381,7 +2455,7 @@
         $('lc-main-stage').classList.remove('hidden');
         showLiveClueContent();
         updateLiveClueBanner();
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function showLiveClueContent() {
@@ -2419,7 +2493,7 @@
         ac.buzzersOpen = false;
         SFX.buzz();
         updateLiveClueBanner();
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function applyScoreChange(playerId, newScore, summaryLabel) {
@@ -2433,7 +2507,7 @@
         player.score = newScore;
         savePlayersPersistent();
         renderLiveScores();
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function undoLastScore() {
@@ -2443,7 +2517,7 @@
         if (p) p.score = last.prevScore;
         savePlayersPersistent();
         renderLiveScores();
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function gradePlayerOnActiveClue(playerId, isCorrect, reopenOnWrong = true) {
@@ -2485,7 +2559,7 @@
           }
         }
         updateLiveClueBanner();
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function closeLiveClue() {
@@ -2494,7 +2568,7 @@
         $('modal-live-clue').classList.add('hidden');
         $('lightbox').classList.add('hidden');
         renderLiveScores();
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function removePlayerMidGame(playerId) {
@@ -2522,14 +2596,15 @@
           renderFJTVStage();
         }
 
-        net.publish(net.topic(state.roomCode, `player/${playerId}`), { type: 'KICKED' });
+        // Immediately notify kicked phone
+        net.publish(net.topic(state.roomCode, `pkick/${playerId}`), { type: 'KICKED' }, { qos: 1 });
         renderLiveScores();
-        broadcastHostState();
+        publishRetainedHostStates();
         showToast(`Kicked ${removed.name}`);
       }
 
       /* ========================================================================
-         10. FINAL JEOPARDY + CONFETTI
+         11. FINAL JEOPARDY + CONFETTI
          ======================================================================== */
       function startFinalJeopardy() {
         if (!state.liveGame) return;
@@ -2539,7 +2614,7 @@
         state.players.forEach((p) => { state.fjState.wagers[p.id] = 0; });
         renderFJTVStage();
         $('modal-fj-live').classList.remove('hidden');
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function renderFJTVStage() {
@@ -2591,13 +2666,13 @@
           SFX.winner();
           launchConfetti();
         }
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function exitFinalJeopardy() {
         state.fjState.active = false;
         $('modal-fj-live').classList.add('hidden');
-        broadcastHostState();
+        publishRetainedHostStates();
       }
 
       function launchConfetti() {
@@ -2634,75 +2709,60 @@
       }
 
       /* ========================================================================
-         11. HOST PROTOCOL (jhs_v9 — ZERO BASE64, COMMAND AUTH & ACK)
+         12. RETAINED STATE PAYLOADS (jhs10 — ZERO BASE64, INSTANT SYNC)
          ======================================================================== */
-      function stripGameForRemote(game) {
-        if (!game) return null;
-        return {
-          id: game.id,
-          title: game.title,
-          values: game.values || [200, 400, 600, 800, 1000],
-          categories: (game.categories || []).map((cat, cIdx) => ({
-            name: cat.name,
-            clues: (cat.clues || []).map((cl, rIdx) => ({
-              cIdx, rIdx,
-              value: (game.values && game.values[rIdx]) || 0,
-              clue: cl.clue || '',
-              answer: cl.answer || '',
-              dd: !!cl.dd,
-              played: state.playedTiles.has(`${cIdx}-${rIdx}`),
-              hasImage: Boolean(cl.imageData || cl.imageUrl)
-            }))
-          })),
-          finalJeopardy: {
-            category: game.finalJeopardy?.category || '',
-            clue: game.finalJeopardy?.clue || '',
-            answer: game.finalJeopardy?.answer || '',
-            hasImage: Boolean(game.finalJeopardy?.imageData || game.finalJeopardy?.imageUrl)
-          }
-        };
-      }
-
       function buildPublicPayload() {
         const ac = state.activeClue;
         return {
-          type: 'PUBLIC_STATE',
-          stateVersion: state.stateVersion,
+          type: 'PUB',
           room: state.roomCode,
           gameTitle: state.liveGame ? state.liveGame.title : '',
           fjActive: state.fjState.active,
           fjStage: state.fjState.stage,
           hasActiveClue: !!ac,
-          category: ac ? ac.category : '',
+          catName: ac ? ac.catName : '',
           value: ac ? (ac.isDD ? ac.wager : ac.value) : 0,
           clue: ac && ac.ddLocked ? ac.clue : '',
-          hasImage: ac ? !!ac.hasImage : false,
+          hasImg: ac ? !!ac.hasImg : false,
           isDD: ac ? ac.isDD : false,
           ddLocked: ac ? ac.ddLocked : true,
           buzzersOpen: ac ? ac.buzzersOpen : false,
           buzzedPlayerId: ac ? ac.buzzedPlayerId : null,
           buzzedPlayerName: ac && ac.buzzedPlayerId ? (state.players.find((p) => p.id === ac.buzzedPlayerId)?.name || '') : '',
-          lockedOutIds: ac ? Array.from(ac.lockedOutIds) : []
+          lockedOutIds: ac ? Array.from(ac.lockedOutIds) : [],
+          ts: Date.now()
         };
       }
 
-      function buildRemotePayload() {
+      function buildPrivateRemotePayload() {
+        const g = state.liveGame;
         const ac = state.activeClue;
         const lastUndo = state.scoreHistory.length ? state.scoreHistory[state.scoreHistory.length - 1] : null;
         return {
-          type: 'REMOTE_STATE',
-          ...buildPublicPayload(),
-          secretAnswer: ac ? ac.answer : '',
-          answerRevealed: ac ? !!ac.answerRevealed : false,
-          imageZoomed: state.imageZoomed,
-          qrModalOpen: state.qrModalOpen,
-          muted: state.muted,
-          theme: state.theme,
-          autoOpenBuzzers: state.autoOpenBuzzers,
-          canUndo: state.scoreHistory.length > 0,
-          lastUndoLabel: lastUndo ? lastUndo.label : '',
-          availableGames: state.games.map((g) => ({ id: g.id, title: g.title })),
-          board: stripGameForRemote(state.liveGame),
+          type: 'RSTATE',
+          room: state.roomCode,
+          gameId: g ? g.id : '',
+          gameTitle: g ? g.title : '',
+          values: g ? (g.values || [200, 400, 600, 800, 1000]) : [200, 400, 600, 800, 1000],
+          categories: g ? (g.categories || []).map((cat, cIdx) => ({
+            name: cat.name,
+            clues: (cat.clues || []).map((cl, rIdx) => ({
+              cIdx, rIdx,
+              value: (g.values && g.values[rIdx]) || 0,
+              clue: cl.clue || '',
+              answer: cl.answer || '',
+              dd: !!cl.dd,
+              played: state.playedTiles.has(`${cIdx}-${rIdx}`),
+              hasImg: Boolean(cl.imageData || cl.imageUrl)
+            }))
+          })) : [],
+          finalJeopardy: g ? {
+            category: g.finalJeopardy?.category || '',
+            clue: g.finalJeopardy?.clue || '',
+            answer: g.finalJeopardy?.answer || '',
+            hasImg: Boolean(g.finalJeopardy?.imageData || g.finalJeopardy?.imageUrl)
+          } : { category: '', clue: '', answer: '', hasImg: false },
+          savedGames: state.games.map((gm) => ({ id: gm.id, title: gm.title })),
           players: state.players.map((p) => ({
             id: p.id,
             name: p.name,
@@ -2710,252 +2770,212 @@
             isPhone: !!p.isPhone,
             online: state.connectedPhones.has(p.id)
           })),
-          fj: {
+          activeClue: ac ? {
+            cIdx: ac.cIdx,
+            rIdx: ac.rIdx,
+            catName: ac.catName,
+            value: ac.isDD ? ac.wager : ac.value,
+            clue: ac.clue,
+            answer: ac.answer,
+            isDD: ac.isDD,
+            hasImg: ac.hasImg,
+            answerRevealed: ac.answerRevealed,
+            imageZoomed: state.imageZoomed
+          } : null,
+          buzzersOpen: ac ? ac.buzzersOpen : false,
+          autoOpenBuzzers: state.autoOpenBuzzers,
+          buzzedPlayerId: ac ? ac.buzzedPlayerId : null,
+          buzzedPlayerName: ac && ac.buzzedPlayerId ? (state.players.find((p) => p.id === ac.buzzedPlayerId)?.name || '') : '',
+          lockedOutIds: ac ? Array.from(ac.lockedOutIds) : [],
+          ddState: ac && ac.isDD ? { locked: ac.ddLocked, wager: ac.wager, playerId: ac.ddPlayerId } : null,
+          fjState: {
             active: state.fjState.active,
             stage: state.fjState.stage,
             answerRevealed: state.fjState.answerRevealed,
-            category: state.liveGame?.finalJeopardy?.category || '',
-            clue: state.liveGame?.finalJeopardy?.clue || '',
-            answer: state.liveGame?.finalJeopardy?.answer || '',
             wagers: state.fjState.wagers,
             graded: state.fjState.graded
-          }
+          },
+          canUndo: state.scoreHistory.length > 0,
+          lastUndoLabel: lastUndo ? lastUndo.label : '',
+          tvQrOpen: state.qrModalOpen,
+          soundMuted: state.muted,
+          theme: state.theme,
+          ts: Date.now()
         };
       }
 
-      function publishPublicState() {
+      function publishRetainedHostStates() {
         if (state.view !== 'host' || !state.liveGame) return;
-        net.publish(net.topic(state.roomCode, 'public'), buildPublicPayload());
+        const authTag = computeAuthTag(state.roomCode, state.hostPassword);
+        net.publish(net.topic(state.roomCode, 'pub'), buildPublicPayload(), { retain: true, qos: 1 });
+        net.publish(net.topic(state.roomCode, `rstate/${authTag}`), buildPrivateRemotePayload(), { retain: true, qos: 1 });
       }
 
-      function pushRemoteStateTo(remoteId) {
-        if (state.view !== 'host' || !state.liveGame) return;
-        net.publish(net.topic(state.roomCode, `remote/${remoteId}`), buildRemotePayload());
-      }
-
-      function broadcastHostState() {
-        if (state.view !== 'host' || !state.liveGame) return;
-        state.stateVersion++;
-        publishPublicState();
-        state.authenticatedRemotes.forEach((ts, rId) => {
-          pushRemoteStateTo(rId);
-        });
-      }
-
-      function sendRemoteAck(remoteId, cmdId, ok, toast) {
-        if (!remoteId || !cmdId) return;
-        net.publish(net.topic(state.roomCode, `remote/${remoteId}`), {
-          type: 'REMOTE_ACK',
-          cmdId, ok, toast
-        });
-      }
-
-      function handleHostIncomingMessage(msg) {
+      function handleHostIncomingMessage(topic, msg) {
         if (!msg || !msg.type) return;
 
-        if (msg.type === 'PLAYER_JOIN') {
-          const pid = msg.playerId;
-          const name = String(msg.name || 'Player').slice(0, 24);
-          let existing = state.players.find((p) => p.id === pid);
-          if (!existing) {
-            existing = { id: pid, name, score: 0, key: '', isPhone: true };
-            state.players.push(existing);
-            savePlayersPersistent();
-          } else {
-            existing.name = name;
-          }
-          state.connectedPhones.set(pid, { name });
-          net.publish(net.topic(state.roomCode, `player/${pid}`), { type: 'JOIN_ACK', playerId: pid });
-          renderLiveScores();
-          broadcastHostState();
-          showToast(`${name} joined!`);
-          return;
-        }
-
-        if (msg.type === 'PLAYER_BUZZ') {
-          triggerBuzz(msg.playerId);
-          return;
-        }
-
-        if (msg.type === 'REMOTE_AUTH' || msg.type === 'REMOTE_SYNC' || msg.type === 'REMOTE_CMD') {
-          const rId = msg.remoteId;
-          if (!rId) return;
-          const valid = String(msg.password || '').trim() === String(state.hostPassword || '').trim();
-          if (!valid) {
-            net.publish(net.topic(state.roomCode, `remote/${rId}`), {
-              type: 'REMOTE_AUTH_FAIL',
+        // 1. Auth Probe (gives immediate "Incorrect password" feedback or re-pushes rstate)
+        if (topic.endsWith('/auth_probe') && msg.type === 'PROBE') {
+          const currentTag = computeAuthTag(state.roomCode, state.hostPassword);
+          if (msg.authTag !== currentTag) {
+            net.publish(net.topic(state.roomCode, `auth_err/${msg.reqId}`), {
+              type: 'AUTH_ERR',
               reason: 'Incorrect host password'
-            });
-            return;
+            }, { qos: 1 });
+          } else {
+            publishRetainedHostStates();
           }
+          return;
+        }
 
-          const wasNew = !state.authenticatedRemotes.has(rId);
-          state.authenticatedRemotes.set(rId, Date.now());
-          renderLiveScores();
-
-          if (msg.type === 'REMOTE_AUTH') {
-            net.publish(net.topic(state.roomCode, `remote/${rId}`), { type: 'REMOTE_AUTH_OK' });
-            pushRemoteStateTo(rId);
-            if (wasNew) showToast('Private Host Remote connected');
-            return;
-          }
-
-          if (msg.type === 'REMOTE_SYNC') {
-            pushRemoteStateTo(rId);
-            return;
-          }
-
-          const { cmdId, action, payload = {} } = msg;
-          const ac = state.activeClue;
-          let toastMsg = 'Done';
-
-          if (action === 'OPEN_CLUE') {
-            openLiveClue(Number(payload.cIdx), Number(payload.rIdx));
-            toastMsg = 'Opened clue on TV';
-          } else if (action === 'RESTORE_TILE') {
-            state.playedTiles.delete(`${payload.cIdx}-${payload.rIdx}`);
-            renderLiveBoard();
-            broadcastHostState();
-            toastMsg = 'Tile restored';
-          } else if (action === 'SET_BUZZERS' && ac) {
-            ac.buzzersOpen = !!payload.open;
-            updateLiveClueBanner();
-            broadcastHostState();
-            toastMsg = ac.buzzersOpen ? 'Buzzers UNLOCKED' : 'Buzzers LOCKED';
-          } else if (action === 'TOGGLE_BUZZERS' && ac) {
-            ac.buzzersOpen = !ac.buzzersOpen;
-            updateLiveClueBanner();
-            broadcastHostState();
-            toastMsg = ac.buzzersOpen ? 'Buzzers UNLOCKED' : 'Buzzers LOCKED';
-          } else if (action === 'CLEAR_BUZZ' && ac) {
-            ac.buzzedPlayerId = null;
-            updateLiveClueBanner();
-            broadcastHostState();
-            toastMsg = 'Cleared buzz';
-          } else if (action === 'SET_AUTO_OPEN') {
-            state.autoOpenBuzzers = !!payload.value;
-            broadcastHostState();
-            toastMsg = state.autoOpenBuzzers ? 'Auto-Open ON' : 'Auto-Open OFF';
-          } else if (action === 'GRADE_CORRECT') {
-            gradePlayerOnActiveClue(payload.playerId || null, true, false);
-            toastMsg = 'Awarded points!';
-          } else if (action === 'GRADE_WRONG_REOPEN') {
-            gradePlayerOnActiveClue(payload.playerId || null, false, true);
-            toastMsg = 'Deducted & reopened buzzers';
-          } else if (action === 'GRADE_WRONG_CLOSE') {
-            gradePlayerOnActiveClue(payload.playerId || null, false, false);
-            toastMsg = 'Deducted & closed clue';
-          } else if (action === 'TOGGLE_REVEAL' && ac) {
-            ac.answerRevealed = !ac.answerRevealed;
-            $('lc-answer-box').classList.toggle('hidden', !ac.answerRevealed);
-            if (ac.answerRevealed) SFX.reveal();
-            broadcastHostState();
-            toastMsg = ac.answerRevealed ? 'Answer revealed on TV' : 'Answer hidden on TV';
-          } else if (action === 'TOGGLE_IMAGE_ZOOM') {
-            setTVImageZoom(!state.imageZoomed);
-            toastMsg = state.imageZoomed ? 'Zoomed image on TV' : 'Closed image zoom';
-          } else if (action === 'CLOSE_CLUE') {
-            closeLiveClue();
-            toastMsg = 'Closed clue';
-          } else if (action === 'DD_LOCK') {
-            lockDailyDoubleWager(payload.playerId, payload.wager);
-            toastMsg = 'Locked Daily Double wager';
-          } else if (action === 'SCORE_DELTA') {
-            const p = state.players.find((pl) => pl.id === payload.playerId);
-            if (p) {
-              const d = Number(payload.delta) || 0;
-              applyScoreChange(p.id, p.score + d, `${p.name} ${d >= 0 ? '+' : '-'}${formatMoney(Math.abs(d))}`);
-              toastMsg = `${p.name} ${d >= 0 ? '+' : ''}${d}`;
-            }
-          } else if (action === 'SCORE_SET') {
-            const p = state.players.find((pl) => pl.id === payload.playerId);
-            if (p) {
-              const v = Number(payload.value) || 0;
-              applyScoreChange(p.id, v, `${p.name} = ${formatMoney(v)}`);
-              toastMsg = `${p.name} set to ${formatMoney(v)}`;
-            }
-          } else if (action === 'UNDO_SCORE') {
-            undoLastScore();
-            toastMsg = 'Undid last score';
-          } else if (action === 'ADD_PLAYER') {
-            const nm = String(payload.name || '').trim().slice(0, 24);
-            if (nm) {
-              state.players.push({ id: 'p-' + Date.now(), name: nm, score: 0, key: '', isPhone: false });
+        // 2. Player Commands
+        if (topic.endsWith('/pcmd')) {
+          if (msg.type === 'JOIN') {
+            const pid = msg.playerId;
+            const name = String(msg.name || 'Player').slice(0, 24);
+            let existing = state.players.find((p) => p.id === pid);
+            if (!existing) {
+              existing = { id: pid, name, score: 0, key: '', isPhone: true };
+              state.players.push(existing);
               savePlayersPersistent();
-              renderLiveScores();
-              broadcastHostState();
-              toastMsg = `Added ${nm}`;
+            } else {
+              existing.name = name;
             }
-          } else if (action === 'KICK_PLAYER') {
-            removePlayerMidGame(payload.playerId);
-            toastMsg = 'Player kicked';
-          } else if (action === 'TOGGLE_TV_QR') {
-            toggleTVQRModal();
-            toastMsg = state.qrModalOpen ? 'Showing Player QR on TV' : 'Hid Player QR';
-          } else if (action === 'TOGGLE_TV_MUTE') {
-            state.muted = !state.muted;
-            $('mute-btn').textContent = state.muted ? 'Sound: Off' : 'Sound: On';
-            broadcastHostState();
-            toastMsg = state.muted ? 'TV Sound Muted' : 'TV Sound On';
-          } else if (action === 'PLAY_SFX') {
-            if (SFX[payload.sfx]) SFX[payload.sfx]();
-            toastMsg = `Played ${payload.sfx}`;
-          } else if (action === 'SET_THEME') {
-            applyTheme(payload.theme);
-            broadcastHostState();
-            toastMsg = `Theme: ${payload.theme}`;
-          } else if (action === 'SWITCH_GAME') {
-            if (loadGameIntoHost(payload.gameId, false)) {
-              broadcastHostState();
-              toastMsg = 'Switched game board on TV';
-            }
-          } else if (action === 'RESET_BOARD') {
-            loadGameIntoHost(state.liveGame.id, !!payload.resetScores);
-            broadcastHostState();
-            toastMsg = payload.resetScores ? 'Reset board & scores' : 'Reset board tiles';
-          } else if (action === 'FJ_START') {
-            startFinalJeopardy();
-            toastMsg = 'Started Final Jeopardy';
-          } else if (action === 'FJ_WAGER') {
-            state.fjState.wagers[payload.playerId] = Math.max(0, Number(payload.wager) || 0);
-            renderFJTVStage();
-            broadcastHostState();
-            toastMsg = 'Saved wager';
-          } else if (action === 'FJ_REVEAL') {
-            state.fjState.answerRevealed = true;
-            SFX.reveal();
-            renderFJTVStage();
-            broadcastHostState();
-            toastMsg = 'Revealed Final Answer on TV';
-          } else if (action === 'FJ_GRADE') {
-            const p = state.players.find((pl) => pl.id === payload.playerId);
-            if (p && !state.fjState.graded[p.id]) {
-              const w = state.fjState.wagers[p.id] || 0;
-              state.fjState.graded[p.id] = payload.result;
-              const d = payload.result === 'ok' ? w : -w;
-              applyScoreChange(p.id, p.score + d, `FJ ${p.name} ${d >= 0 ? '+' : '-'}${formatMoney(Math.abs(d))}`);
-              renderFJTVStage();
-              toastMsg = `Graded ${p.name}`;
-            }
-          } else if (action === 'FJ_NEXT') {
-            advanceFJStage(state.fjState.stage + 1);
-            toastMsg = `Final Jeopardy Stage ${state.fjState.stage}`;
-          } else if (action === 'FJ_EXIT') {
-            exitFinalJeopardy();
-            toastMsg = 'Back to board';
+            state.connectedPhones.set(pid, { name });
+            renderLiveScores();
+            publishRetainedHostStates();
+            showToast(`${name} joined!`);
+          } else if (msg.type === 'BUZZ') {
+            triggerBuzz(msg.playerId);
           }
+          return;
+        }
 
-          sendRemoteAck(rId, cmdId, true, toastMsg);
+        // 3. Authenticated Remote Commands
+        const currentTag = computeAuthTag(state.roomCode, state.hostPassword);
+        if (topic !== net.topic(state.roomCode, `rcmd/${currentTag}`)) return;
+
+        if (msg.type === 'SYNC_REQ') {
+          publishRetainedHostStates();
+          return;
+        }
+
+        if (msg.type !== 'CMD') return;
+        const { action, payload = {} } = msg;
+        const ac = state.activeClue;
+
+        if (action === 'OPEN_CLUE') {
+          openLiveClue(Number(payload.cIdx), Number(payload.rIdx));
+        } else if (action === 'RESTORE_TILE') {
+          state.playedTiles.delete(`${payload.cIdx}-${payload.rIdx}`);
+          renderLiveBoard();
+          publishRetainedHostStates();
+        } else if (action === 'TOGGLE_BUZZERS' && ac) {
+          ac.buzzersOpen = !ac.buzzersOpen;
+          updateLiveClueBanner();
+          publishRetainedHostStates();
+        } else if (action === 'SET_BUZZERS' && ac) {
+          ac.buzzersOpen = !!payload.open;
+          updateLiveClueBanner();
+          publishRetainedHostStates();
+        } else if (action === 'CLEAR_BUZZ' && ac) {
+          ac.buzzedPlayerId = null;
+          updateLiveClueBanner();
+          publishRetainedHostStates();
+        } else if (action === 'SET_AUTO_OPEN') {
+          state.autoOpenBuzzers = !!payload.value;
+          publishRetainedHostStates();
+        } else if (action === 'GRADE_CORRECT') {
+          gradePlayerOnActiveClue(payload.playerId || null, true, false);
+        } else if (action === 'GRADE_WRONG_REOPEN') {
+          gradePlayerOnActiveClue(payload.playerId || null, false, true);
+        } else if (action === 'GRADE_WRONG_CLOSE') {
+          gradePlayerOnActiveClue(payload.playerId || null, false, false);
+        } else if (action === 'TOGGLE_REVEAL' && ac) {
+          ac.answerRevealed = !ac.answerRevealed;
+          $('lc-answer-box').classList.toggle('hidden', !ac.answerRevealed);
+          if (ac.answerRevealed) SFX.reveal();
+          publishRetainedHostStates();
+        } else if (action === 'TOGGLE_IMAGE_ZOOM') {
+          setTVImageZoom(!state.imageZoomed);
+        } else if (action === 'CLOSE_CLUE') {
+          closeLiveClue();
+        } else if (action === 'DD_LOCK') {
+          lockDailyDoubleWager(payload.playerId, payload.wager);
+        } else if (action === 'SCORE_DELTA') {
+          const p = state.players.find((pl) => pl.id === payload.playerId);
+          if (p) {
+            const d = Number(payload.delta) || 0;
+            applyScoreChange(p.id, p.score + d, `${p.name} ${d >= 0 ? '+' : '-'}${formatMoney(Math.abs(d))}`);
+          }
+        } else if (action === 'SCORE_SET') {
+          const p = state.players.find((pl) => pl.id === payload.playerId);
+          if (p) {
+            const v = Number(payload.value) || 0;
+            applyScoreChange(p.id, v, `${p.name} = ${formatMoney(v)}`);
+          }
+        } else if (action === 'UNDO_SCORE') {
+          undoLastScore();
+        } else if (action === 'ADD_PLAYER') {
+          const nm = String(payload.name || '').trim().slice(0, 24);
+          if (nm) {
+            state.players.push({ id: 'p-' + Date.now(), name: nm, score: 0, key: '', isPhone: false });
+            savePlayersPersistent();
+            renderLiveScores();
+            publishRetainedHostStates();
+          }
+        } else if (action === 'KICK_PLAYER') {
+          removePlayerMidGame(payload.playerId);
+        } else if (action === 'TOGGLE_TV_QR') {
+          toggleTVQRModal();
+        } else if (action === 'TOGGLE_TV_MUTE') {
+          state.muted = !state.muted;
+          $('mute-btn').textContent = state.muted ? 'Sound: Off' : 'Sound: On';
+          publishRetainedHostStates();
+        } else if (action === 'PLAY_SFX') {
+          if (SFX[payload.sfx]) SFX[payload.sfx]();
+        } else if (action === 'SET_THEME') {
+          applyTheme(payload.theme);
+          publishRetainedHostStates();
+        } else if (action === 'SWITCH_GAME') {
+          if (loadGameIntoHost(payload.gameId, false)) publishRetainedHostStates();
+        } else if (action === 'RESET_BOARD') {
+          loadGameIntoHost(state.liveGame.id, !!payload.resetScores);
+          publishRetainedHostStates();
+        } else if (action === 'FJ_START') {
+          startFinalJeopardy();
+        } else if (action === 'FJ_WAGER') {
+          state.fjState.wagers[payload.playerId] = Math.max(0, Number(payload.wager) || 0);
+          renderFJTVStage();
+          publishRetainedHostStates();
+        } else if (action === 'FJ_REVEAL') {
+          state.fjState.answerRevealed = true;
+          SFX.reveal();
+          renderFJTVStage();
+          publishRetainedHostStates();
+        } else if (action === 'FJ_GRADE') {
+          const p = state.players.find((pl) => pl.id === payload.playerId);
+          if (p && !state.fjState.graded[p.id]) {
+            const w = state.fjState.wagers[p.id] || 0;
+            state.fjState.graded[p.id] = payload.result;
+            const d = payload.result === 'ok' ? w : -w;
+            applyScoreChange(p.id, p.score + d, `FJ ${p.name} ${d >= 0 ? '+' : '-'}${formatMoney(Math.abs(d))}`);
+            renderFJTVStage();
+          }
+        } else if (action === 'FJ_NEXT') {
+          advanceFJStage(state.fjState.stage + 1);
+        } else if (action === 'FJ_EXIT') {
+          exitFinalJeopardy();
         }
       }
 
       /* ========================================================================
-         12. PLAYER PHONE BUZZER LOGIC
+         13. PLAYER PHONE BUZZER LOGIC
          ======================================================================== */
       function connectPhoneBuzzer() {
         const room = $('buzzer-room-input').value.trim().toUpperCase();
         const name = $('buzzer-name-input').value.trim();
-        const broker = $('buzzer-broker-select').value;
+        const bIdx = Number($('buzzer-broker-select').value) || 0;
         const err = $('buzzer-join-error');
 
         if (!room || room.length < 4) { err.textContent = 'Enter the 4-letter Room Code.'; err.classList.remove('hidden'); return; }
@@ -2964,7 +2984,7 @@
 
         state.buzzerRoom = room;
         state.buzzerName = name;
-        state.buzzerBroker = broker;
+        state.buzzerBrokerIndex = bIdx;
         state.buzzerKicked = false;
         state.buzzerHeardHost = false;
         $('buzzer-room-display').textContent = room;
@@ -2973,13 +2993,13 @@
         $('buzzer-active-panel').classList.remove('hidden');
         $('buzzer-switch-broker-btn').classList.add('hidden');
 
-        if (state.buzzerRetryTimer) clearTimeout(state.buzzerRetryTimer);
+        if (state.buzzerTimeout) clearTimeout(state.buzzerTimeout);
 
         net.connectClient(
           'buzzer',
           room,
-          broker,
-          ['public', 'ping', `player/${state.playerId}`],
+          bIdx,
+          ['pub', `pkick/${state.playerId}`],
           handleBuzzerMessage,
           (status) => {
             if (!state.buzzerKicked) {
@@ -2988,24 +3008,25 @@
           },
           () => {
             if (!state.buzzerKicked) {
-              net.publish(net.topic(room, 'to_host'), {
-                type: 'PLAYER_JOIN',
+              net.publish(net.topic(room, 'pcmd'), {
+                type: 'JOIN',
                 playerId: state.playerId,
                 name: state.buzzerName
-              });
-              if (state.buzzerRetryTimer) clearTimeout(state.buzzerRetryTimer);
-              state.buzzerRetryTimer = setTimeout(() => {
+              }, { qos: 1 });
+
+              if (state.buzzerTimeout) clearTimeout(state.buzzerTimeout);
+              state.buzzerTimeout = setTimeout(() => {
                 if (!state.buzzerHeardHost && !state.buzzerKicked) {
-                  $('buzzer-status-msg').textContent = 'No response from Host TV yet. Check Room Code or switch broker.';
+                  $('buzzer-status-msg').textContent = 'Waiting for Host TV... Check Room Code or try next broker.';
                   $('buzzer-switch-broker-btn').classList.remove('hidden');
                 }
-              }, 4500);
+              }, 5000);
             }
           }
         );
       }
 
-      function handleBuzzerMessage(msg) {
+      function handleBuzzerMessage(topic, msg) {
         if (!msg || !msg.type) return;
 
         if (msg.type === 'KICKED') {
@@ -3021,13 +3042,7 @@
           return;
         }
 
-        if (msg.type === 'JOIN_ACK' || msg.type === 'PING') {
-          state.buzzerHeardHost = true;
-          $('buzzer-switch-broker-btn').classList.add('hidden');
-          return;
-        }
-
-        if (msg.type !== 'PUBLIC_STATE' || state.buzzerKicked) return;
+        if (msg.type !== 'PUB' || state.buzzerKicked) return;
         state.buzzerHeardHost = true;
         $('buzzer-switch-broker-btn').classList.add('hidden');
         $('buzzer-conn-badge').innerHTML = '<span class="dot dot-pulse"></span> Live with TV';
@@ -3050,10 +3065,10 @@
         }
 
         $('buzzer-clue-meta').textContent = msg.hasActiveClue
-          ? `${msg.category} — ${formatMoney(msg.value)}${msg.isDD ? ' (DAILY DOUBLE)' : ''}`
+          ? `${msg.catName} — ${formatMoney(msg.value)}${msg.isDD ? ' (DAILY DOUBLE)' : ''}`
           : `${msg.gameTitle || 'Live Game'} — Waiting for next clue`;
         $('buzzer-clue-text').textContent = msg.clue || '';
-        $('buzzer-img-badge').classList.toggle('hidden', !msg.hasImage);
+        $('buzzer-img-badge').classList.toggle('hidden', !msg.hasImg);
 
         const isLockedOut = Array.isArray(msg.lockedOutIds) && msg.lockedOutIds.includes(state.playerId);
         btn.className = 'mega-buzzer';
@@ -3092,7 +3107,7 @@
       }
 
       /* ========================================================================
-         13. 4-TAB PRIVATE HOST REMOTE LOGIC (ANTI-FLICKER)
+         14. 4-TAB PRIVATE HOST REMOTE (STRICT NON-EMPTY RSTATE GATING)
          ======================================================================== */
       function setRemoteTab(tab) {
         state.remoteActiveTab = tab;
@@ -3104,179 +3119,143 @@
         });
       }
 
-      function stopRemoteAuthRetries() {
-        if (state.remoteAuthRetryTimer) {
-          clearInterval(state.remoteAuthRetryTimer);
-          state.remoteAuthRetryTimer = null;
-        }
+      function stopRemoteProbeTimer() {
+        if (state.remoteProbeTimer) { clearTimeout(state.remoteProbeTimer); state.remoteProbeTimer = null; }
       }
 
       function connectHostRemote() {
         const room = $('remote-room-input').value.trim().toUpperCase();
         const pass = $('remote-pass-input').value.trim();
-        const broker = $('remote-broker-select').value;
+        const bIdx = Number($('remote-broker-select').value) || 0;
         const statusEl = $('remote-login-status');
 
         if (!room || room.length < 4) { statusEl.textContent = 'Enter the 4-letter Room Code.'; return; }
         if (!pass) { statusEl.textContent = 'Enter the Host Password.'; return; }
 
+        const authTag = computeAuthTag(room, pass);
         state.remoteRoom = room;
-        state.remotePasswordUsed = pass;
-        state.remoteBroker = broker;
+        state.remoteBrokerIndex = bIdx;
+        state.remoteAuthTag = authTag;
         state.remoteUnlocked = false;
-        state.remoteLastVersion = -1;
-        state.remoteAuthAttempts = 0;
+        state.remoteState = null;
         $('remote-switch-broker-btn').classList.add('hidden');
-        stopRemoteAuthRetries();
+        stopRemoteProbeTimer();
 
+        // Subscribe directly to retained rstate/${authTag} AND auth_err/${reqId}
         net.connectClient(
           'remote',
           room,
-          broker,
-          [`remote/${state.remoteId}`],
+          bIdx,
+          [`rstate/${authTag}`, `auth_err/${state.remoteReqId}`],
           handleRemoteMessage,
           (status) => {
             if (!state.remoteUnlocked) statusEl.textContent = status;
-            const pill = $('remote-conn-pill');
-            if (pill) {
-              if (status.startsWith('Connected') || status.startsWith('Local')) {
-                pill.className = 'pill pill-success';
-                pill.innerHTML = '<span class="dot dot-pulse"></span> Live';
-              } else {
-                pill.className = 'pill pill-gold';
-                pill.innerHTML = `<span class="dot"></span> ${escapeHtml(status)}`;
-              }
-            }
           },
           () => {
             if (state.remoteUnlocked) return;
-            statusEl.textContent = 'Verifying password with Host TV...';
-            sendRemoteAuth();
-            if (!state.remoteAuthRetryTimer) {
-              state.remoteAuthRetryTimer = setInterval(() => {
-                if (state.remoteUnlocked) return stopRemoteAuthRetries();
-                state.remoteAuthAttempts++;
-                if (state.remoteAuthAttempts >= 6) {
-                  stopRemoteAuthRetries();
-                  statusEl.textContent = 'No response from Host TV. Check Room Code or switch broker.';
-                  $('remote-switch-broker-btn').classList.remove('hidden');
-                  return;
-                }
-                statusEl.textContent = `Retrying Host TV (${state.remoteAuthAttempts}/6)...`;
-                sendRemoteAuth();
-              }, 2000);
-            }
+            // Send auth probe so TV immediately responds if password is wrong OR re-publishes rstate
+            net.publish(net.topic(room, 'auth_probe'), {
+              type: 'PROBE',
+              reqId: state.remoteReqId,
+              authTag
+            }, { qos: 1 });
+
+            stopRemoteProbeTimer();
+            state.remoteProbeTimer = setTimeout(() => {
+              if (!state.remoteUnlocked) {
+                statusEl.textContent = 'No live board found for that Room Code & Password. Check TV or try next broker.';
+                $('remote-switch-broker-btn').classList.remove('hidden');
+                showToast('Could not sync with TV — check Room Code / Password');
+              }
+            }, 6000);
           }
         );
       }
 
-      function sendRemoteAuth() {
-        net.publish(net.topic(state.remoteRoom, 'to_host'), {
-          type: 'REMOTE_AUTH',
-          remoteId: state.remoteId,
-          password: state.remotePasswordUsed
-        });
-      }
-
-      function sendRemoteSync() {
-        net.publish(net.topic(state.remoteRoom, 'to_host'), {
-          type: 'REMOTE_SYNC',
-          remoteId: state.remoteId,
-          password: state.remotePasswordUsed
-        });
-      }
-
       function sendRemoteCmd(action, payload = {}) {
-        const cmdId = 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-        const ok = net.publish(net.topic(state.remoteRoom, 'to_host'), {
-          type: 'REMOTE_CMD',
-          remoteId: state.remoteId,
-          password: state.remotePasswordUsed,
-          cmdId,
+        if (!state.remoteUnlocked || !state.remoteAuthTag) return;
+        const ok = net.publish(net.topic(state.remoteRoom, `rcmd/${state.remoteAuthTag}`), {
+          type: 'CMD',
           action,
           payload
-        });
-        if (!ok) showToast('Reconnecting to TV...');
+        }, { qos: 1 });
+        if (!ok) showToast('Connection lost — tap Sync to reconnect');
       }
 
-      function handleRemoteMessage(msg) {
+      function sendRemoteSyncReq() {
+        if (!state.remoteAuthTag) return;
+        net.publish(net.topic(state.remoteRoom, `rcmd/${state.remoteAuthTag}`), {
+          type: 'SYNC_REQ'
+        }, { qos: 1 });
+        showToast('Synced with TV!');
+      }
+
+      function handleRemoteMessage(topic, msg) {
         if (!msg || !msg.type) return;
 
-        if (msg.type === 'REMOTE_AUTH_OK') {
-          state.remoteUnlocked = true;
-          stopRemoteAuthRetries();
-          $('remote-room-badge').textContent = state.remoteRoom;
-          $('remote-login-panel').classList.add('hidden');
-          $('remote-active-panel').classList.remove('hidden');
-          showToast('Host Remote Unlocked!');
-          return;
-        }
-
-        if (msg.type === 'REMOTE_AUTH_FAIL') {
-          stopRemoteAuthRetries();
+        if (msg.type === 'AUTH_ERR') {
+          stopRemoteProbeTimer();
           $('remote-login-status').textContent = msg.reason || 'Incorrect host password.';
+          showToast(msg.reason || 'Incorrect host password!');
           return;
         }
 
-        if (msg.type === 'REMOTE_REVOKED') {
+        if (msg.type === 'REVOKED') {
           state.remoteUnlocked = false;
-          stopRemoteAuthRetries();
+          state.remoteState = null;
+          stopRemoteProbeTimer();
           net.disconnect();
           $('remote-active-panel').classList.add('hidden');
           $('remote-login-panel').classList.remove('hidden');
           $('remote-login-status').textContent = 'Host changed the password. Please re-enter.';
+          showToast('Password changed on TV — Remote locked');
           return;
         }
 
-        if (msg.type === 'REMOTE_ACK') {
-          if (msg.toast) showToast(msg.toast, 1600);
-          return;
-        }
+        if (msg.type === 'RSTATE') {
+          // CRITICAL GATE: Never open 4-tab dashboard until valid non-empty categories array arrives!
+          if (!Array.isArray(msg.categories) || msg.categories.length === 0) return;
 
-        if (msg.type === 'REMOTE_STATE') {
-          if (!state.remoteUnlocked) {
-            state.remoteUnlocked = true;
-            stopRemoteAuthRetries();
+          const wasLocked = !state.remoteUnlocked;
+          state.remoteUnlocked = true;
+          state.remoteState = msg;
+          stopRemoteProbeTimer();
+
+          if (wasLocked) {
             $('remote-room-badge').textContent = state.remoteRoom;
             $('remote-login-panel').classList.add('hidden');
             $('remote-active-panel').classList.remove('hidden');
+            showToast('Host Remote Synced!');
           }
-          if (msg.stateVersion === state.remoteLastVersion && state.remoteState) return;
-          state.remoteLastVersion = msg.stateVersion;
-          state.remoteState = msg;
 
-          renderRemoteTopBar();
-          renderRemoteBoardTab();
-          renderRemoteLiveTab();
-          renderRemotePlayersTab();
-          renderRemoteAnswersAndTVTab();
+          renderRemoteAllTabs();
         }
       }
 
-      function renderRemoteTopBar() {
-        const msg = state.remoteState;
-        if (!msg) return;
-        const pill = $('remote-top-buzz-pill');
-        const toggleBtn = $('remote-top-buzz-toggle');
-        const hasClue = !!msg.hasActiveClue && !(msg.fj && msg.fj.active);
+      function renderRemoteAllTabs() {
+        try { renderRemoteTopBar(); } catch (e) {}
+        try { renderRemoteBoardTab(); } catch (e) {}
+        try { renderRemoteLiveTab(); } catch (e) {}
+        try { renderRemotePlayersTab(); } catch (e) {}
+        try { renderRemoteAnswersAndTVTab(); } catch (e) {}
+      }
 
-        if (!hasClue) {
-          pill.className = 'pill';
-          pill.textContent = 'Board Idle';
+      function renderRemoteTopBar() {
+        const s = state.remoteState;
+        if (!s) return;
+        const clueCount = (s.categories || []).reduce((acc, c) => acc + (c.clues ? c.clues.length : 0), 0);
+        const playerCount = (s.players || []).length;
+        $('remote-sync-pill').innerHTML = `<span class="dot dot-pulse"></span> Synced (${clueCount} clues &bull; ${playerCount} players)`;
+
+        const toggleBtn = $('remote-top-buzz-toggle');
+        const hasClue = !!s.activeClue && !(s.fjState && s.fjState.active);
+        if (!hasClue || s.buzzedPlayerId) {
           toggleBtn.classList.add('hidden');
-        } else if (msg.buzzedPlayerName) {
-          pill.className = 'pill pill-gold';
-          pill.textContent = `Buzz: ${msg.buzzedPlayerName}`;
-          toggleBtn.classList.add('hidden');
-        } else if (msg.buzzersOpen) {
-          pill.className = 'pill pill-success';
-          pill.textContent = 'Buzzers: OPEN';
+        } else if (s.buzzersOpen) {
           toggleBtn.classList.remove('hidden');
           toggleBtn.className = 'btn btn-xs btn-danger';
           toggleBtn.textContent = 'Lock Buzzers';
         } else {
-          pill.className = 'pill pill-danger';
-          pill.textContent = 'Buzzers: LOCKED';
           toggleBtn.classList.remove('hidden');
           toggleBtn.className = 'btn btn-xs btn-success';
           toggleBtn.textContent = 'Unlock Buzzers';
@@ -3284,23 +3263,22 @@
       }
 
       function renderRemoteBoardTab() {
-        const msg = state.remoteState;
-        if (!msg || !msg.board) return;
-        const b = msg.board;
-        $('remote-board-title').textContent = b.title || 'Game Board';
-        $('remote-board-qr-btn').textContent = msg.qrModalOpen ? 'Hide QR on TV' : 'Show QR on TV';
+        const s = state.remoteState;
+        if (!s || !Array.isArray(s.categories)) return;
+        $('remote-board-title').textContent = s.gameTitle || 'Game Board';
+        $('remote-board-qr-btn').textContent = s.tvQrOpen ? 'Hide QR on TV' : 'Show QR on TV';
 
         const grid = $('remote-mini-board');
-        const cols = b.categories.length;
+        const cols = s.categories.length;
         grid.style.gridTemplateColumns = `repeat(${cols}, minmax(54px, 1fr))`;
 
         let html = '';
-        b.categories.forEach((cat) => {
+        s.categories.forEach((cat) => {
           html += `<div class="mini-cat">${escapeHtml(cat.name)}</div>`;
         });
-        b.values.forEach((val, rIdx) => {
-          b.categories.forEach((cat, cIdx) => {
-            const cl = cat.clues[rIdx];
+        (s.values || [200, 400, 600, 800, 1000]).forEach((val, rIdx) => {
+          s.categories.forEach((cat, cIdx) => {
+            const cl = cat.clues && cat.clues[rIdx];
             if (!cl) return;
             html += `
               <button class="mini-tile ${cl.played ? 'played' : ''}" data-mtile="${cIdx},${rIdx}" data-mplayed="${cl.played ? '1' : '0'}" data-mlabel="${escapeHtml(cat.name)} $${val}">
@@ -3312,73 +3290,81 @@
         });
         grid.innerHTML = html;
 
-        $('remote-board-reset-btn').textContent = state.remoteResetConfirm === 'board' ? 'Confirm Reset Board?' : 'Reset Board';
+        $('remote-board-reset-btn').textContent = state.remoteResetConfirm ? 'Confirm Reset Board?' : 'Reset Board';
       }
 
       function renderRemoteLiveTab() {
-        const msg = state.remoteState;
-        if (!msg) return;
+        const s = state.remoteState;
+        if (!s) return;
 
-        const fjActive = msg.fj && msg.fj.active;
-        const hasClue = !!msg.hasActiveClue && !fjActive;
+        const fjActive = s.fjState && s.fjState.active;
+        const ac = s.activeClue;
+        const hasClue = !!ac && !fjActive;
 
         $('remote-idle-card').classList.toggle('hidden', hasClue || fjActive);
         $('remote-active-clue-wrap').classList.toggle('hidden', !hasClue);
         $('remote-fj-panel').classList.toggle('hidden', !fjActive);
 
         if (hasClue) {
-          $('remote-clue-meta').textContent = `${msg.category} — ${formatMoney(msg.value)}`;
-          $('remote-dd-badge').classList.toggle('hidden', !msg.isDD);
+          $('remote-secret-answer').textContent = ac.answer || '—';
+          $('remote-clue-meta').textContent = `${ac.catName} — ${formatMoney(ac.value)}`;
+          $('remote-dd-badge').classList.toggle('hidden', !ac.isDD);
 
           const zoomBtn = $('remote-zoom-img-btn');
-          zoomBtn.classList.toggle('hidden', !msg.hasImage);
-          zoomBtn.textContent = msg.imageZoomed ? 'Close Image Zoom' : 'Zoom Image on TV';
+          zoomBtn.classList.toggle('hidden', !ac.hasImg);
+          zoomBtn.textContent = ac.imageZoomed ? 'Close Image Zoom' : 'Zoom Image on TV';
 
-          $('remote-clue-text').textContent = msg.clue || '(Lock Daily Double wager below to reveal clue on TV)';
-          $('remote-secret-answer').textContent = msg.secretAnswer || '—';
+          $('remote-clue-text').textContent = ac.clue || '';
 
           const banner = $('remote-buzzer-banner');
-          if (msg.buzzedPlayerName) {
-            banner.innerHTML = `<span class="text-gold">${escapeHtml(msg.buzzedPlayerName)}</span> BUZZED IN!`;
-          } else if (msg.buzzersOpen) {
-            banner.innerHTML = '<span class="text-success">BUZZERS UNLOCKED</span> — Waiting...';
+          if (s.buzzedPlayerName) {
+            banner.innerHTML = `<span class="text-gold">${escapeHtml(s.buzzedPlayerName)}</span> BUZZED IN!`;
+          } else if (s.buzzersOpen) {
+            banner.innerHTML = '<span class="text-success">BUZZERS UNLOCKED</span> — Waiting for first buzz...';
           } else {
             banner.innerHTML = '<span class="text-danger">BUZZERS LOCKED</span>';
           }
 
-          $('remote-unlock-buzz-btn').disabled = !!msg.buzzersOpen;
-          $('remote-lock-buzz-btn').disabled = !msg.buzzersOpen;
-          $('remote-live-autoopen-chk').checked = !!msg.autoOpenBuzzers;
+          const bigBtn = $('remote-big-buzz-btn');
+          if (s.buzzersOpen) {
+            bigBtn.className = 'btn btn-danger btn-lg w-full';
+            bigBtn.innerHTML = '&#x1F512; LOCK BUZZERS';
+          } else {
+            bigBtn.className = 'btn btn-success btn-lg w-full';
+            bigBtn.innerHTML = '&#x1F513; UNLOCK BUZZERS';
+          }
+
+          $('remote-live-autoopen-chk').checked = !!s.autoOpenBuzzers;
 
           // Active Buzz Grading Box
           const gradeBox = $('remote-buzzed-grade-box');
-          gradeBox.classList.toggle('hidden', !msg.buzzedPlayerId);
-          if (msg.buzzedPlayerId) {
-            $('remote-buzzed-name-title').textContent = `${msg.buzzedPlayerName} Buzzed In!`;
-            $('remote-correct-btn').textContent = `✓ Correct (+${formatMoney(msg.value)})`;
-            $('remote-wrong-reopen-btn').textContent = `✕ Wrong & Reopen (-${formatMoney(msg.value)})`;
-            $('remote-wrong-close-btn').textContent = `✕ Wrong & Close (-${formatMoney(msg.value)})`;
+          gradeBox.classList.toggle('hidden', !s.buzzedPlayerId);
+          if (s.buzzedPlayerId) {
+            $('remote-buzzed-name-title').textContent = `${s.buzzedPlayerName} Buzzed In!`;
+            $('remote-correct-btn').textContent = `✓ Correct (+${formatMoney(ac.value)})`;
+            $('remote-wrong-reopen-btn').textContent = `✕ Wrong & Reopen (-${formatMoney(ac.value)})`;
+            $('remote-wrong-close-btn').textContent = `✕ Wrong & Close (-${formatMoney(ac.value)})`;
           }
 
-          $('remote-reveal-btn').textContent = msg.answerRevealed ? 'Hide Answer on TV' : 'Reveal Answer on TV';
+          $('remote-reveal-btn').textContent = ac.answerRevealed ? 'Hide Answer on TV' : 'Reveal Answer on TV';
 
           // Manual Award / Deduct Any Player List
-          const players = msg.players || [];
+          const players = s.players || [];
           const manualBox = $('remote-manual-grade-list');
           if (manualBox) {
             manualBox.innerHTML = players.map((p) => `
               <div class="flex items-center justify-between gap-2" style="padding:4px 0; border-top:1px solid var(--border);">
                 <span class="truncate" style="font-weight:700; font-size:0.86rem;">${escapeHtml(p.name)} <span class="font-mono text-gold">(${formatMoney(p.score)})</span></span>
                 <div class="flex gap-1">
-                  <button class="btn btn-xs btn-success" data-rmangrade="ok" data-pid="${p.id}">+${formatMoney(msg.value)}</button>
-                  <button class="btn btn-xs btn-danger" data-rmangrade="no" data-pid="${p.id}">-${formatMoney(msg.value)}</button>
+                  <button class="btn btn-xs btn-success" data-rmangrade="ok" data-pid="${p.id}">+${formatMoney(ac.value)}</button>
+                  <button class="btn btn-xs btn-danger" data-rmangrade="no" data-pid="${p.id}">-${formatMoney(ac.value)}</button>
                 </div>
               </div>
             `).join('');
           }
 
           // Daily Double Panel
-          const showDD = msg.isDD && !msg.ddLocked;
+          const showDD = ac.isDD && s.ddState && !s.ddState.locked;
           $('remote-dd-panel').classList.toggle('hidden', !showDD);
           const ddSel = $('remote-dd-player-select');
           if (showDD && ddSel) {
@@ -3389,18 +3375,19 @@
         }
 
         if (fjActive) {
-          const fj = msg.fj;
+          const fj = s.fjState;
+          const fjData = s.finalJeopardy || {};
           $('remote-fj-stage-badge').textContent = `Stage ${fj.stage} / 3`;
-          $('remote-fj-info').innerHTML = `<strong>${escapeHtml(fj.category)}</strong><br/>${escapeHtml(fj.clue)}`;
-          $('remote-fj-secret-answer').textContent = fj.answer || '—';
+          $('remote-fj-info').innerHTML = `<strong>${escapeHtml(fjData.category || 'Final Jeopardy')}</strong><br/>${escapeHtml(fjData.clue || '')}`;
+          $('remote-fj-secret-answer').textContent = fjData.answer || '—';
           const box = $('remote-fj-players-box');
-          const players = msg.players || [];
+          const players = s.players || [];
 
           $('remote-fj-reveal-btn').classList.toggle('hidden', fj.stage !== 2 || fj.answerRevealed);
 
           if (fj.stage === 1) {
             box.innerHTML = players.map((p) => {
-              const w = fj.wagers[p.id] ?? 0;
+              const w = (fj.wagers && fj.wagers[p.id]) ?? 0;
               return `
                 <div class="flex items-center justify-between gap-2" style="padding:6px 0; border-top:1px solid var(--border);">
                   <span style="font-weight:700;">${escapeHtml(p.name)} (${formatMoney(p.score)})</span>
@@ -3415,8 +3402,8 @@
             $('remote-fj-next-btn').classList.remove('hidden');
           } else if (fj.stage === 2) {
             box.innerHTML = players.map((p) => {
-              const g = fj.graded[p.id];
-              const w = fj.wagers[p.id] ?? 0;
+              const g = fj.graded && fj.graded[p.id];
+              const w = (fj.wagers && fj.wagers[p.id]) ?? 0;
               const ctrl = g
                 ? `<span class="pill ${g === 'ok' ? 'pill-success' : 'pill-danger'}">${g === 'ok' ? '+' : '-'}${formatMoney(w)}</span>`
                 : `<div class="flex gap-1"><button class="btn btn-xs btn-success" data-rfjg="ok" data-pid="${p.id}">+${formatMoney(w)}</button><button class="btn btn-xs btn-danger" data-rfjg="no" data-pid="${p.id}">-${formatMoney(w)}</button></div>`;
@@ -3432,12 +3419,12 @@
       }
 
       function renderRemotePlayersTab() {
-        const msg = state.remoteState;
-        if (!msg) return;
+        const s = state.remoteState;
+        if (!s) return;
 
         const undoBtn = $('remote-undo-btn');
-        undoBtn.disabled = !msg.canUndo;
-        undoBtn.textContent = msg.canUndo && msg.lastUndoLabel ? `↩ Undo (${msg.lastUndoLabel})` : '↩ Undo Last Score';
+        undoBtn.disabled = !s.canUndo;
+        undoBtn.textContent = s.canUndo && s.lastUndoLabel ? `↩ Undo (${s.lastUndoLabel})` : '↩ Undo Last Score';
 
         const container = $('remote-players-list');
         if (!container) return;
@@ -3445,7 +3432,7 @@
         const activeEl = document.activeElement;
         const activeCustomPid = activeEl && activeEl.dataset && activeEl.dataset.rcustinput ? activeEl.dataset.rcustinput : null;
 
-        const players = msg.players || [];
+        const players = s.players || [];
         if (players.length === 0) {
           container.innerHTML = '<div class="card text-center text-muted">No players in game yet.</div>';
           return;
@@ -3496,49 +3483,50 @@
       }
 
       function renderRemoteAnswersAndTVTab() {
-        const msg = state.remoteState;
-        if (!msg) return;
+        const s = state.remoteState;
+        if (!s) return;
 
-        $('remote-tv-qr-btn').textContent = msg.qrModalOpen ? 'Hide Player QR on TV' : 'Show Player QR on TV';
-        $('remote-tv-mute-btn').textContent = msg.muted ? 'TV Sound: Muted' : 'TV Sound: On';
-        $('remote-tv-theme-select').value = msg.theme || 'midnight';
+        $('remote-tv-qr-btn').textContent = s.tvQrOpen ? 'Hide Player QR on TV' : 'Show Player QR on TV';
+        $('remote-tv-mute-btn').textContent = s.soundMuted ? 'TV Sound: Off' : 'TV Sound: On';
+        $('remote-tv-theme-select').value = s.theme || 'midnight';
 
         const gameSel = $('remote-tv-game-select');
-        const games = msg.availableGames || [];
-        const currentId = msg.board ? msg.board.id : '';
-        gameSel.innerHTML = games.map((g) => `<option value="${g.id}" ${g.id === currentId ? 'selected' : ''}>${escapeHtml(g.title)}</option>`).join('');
+        const games = s.savedGames || [];
+        gameSel.innerHTML = games.map((g) => `<option value="${g.id}" ${g.id === s.gameId ? 'selected' : ''}>${escapeHtml(g.title)}</option>`).join('');
 
         // Full Private Answer Sheet
-        const b = msg.board;
         const filterBox = $('remote-sheet-filters');
         const container = $('remote-sheet-container');
-        if (!b || !filterBox || !container) return;
+        if (!filterBox || !container || !Array.isArray(s.categories)) return;
 
-        const cats = ['ALL', ...b.categories.map((c) => c.name)];
+        const cats = ['ALL', ...s.categories.map((c) => c.name)];
         filterBox.innerHTML = cats.map((name) => `
-          <button class="filter-pill ${state.activeCategoryFilter === name ? 'active' : ''}" data-rfcat="${escapeHtml(name)}">${escapeHtml(name === 'ALL' ? 'All Categories' : name)}</button>
+          <button class="filter-pill ${state.activeCategoryFilter === name ? 'active' : ''}" data-rfcat="${escapeHtml(name)}">${escapeHtml(name === 'ALL' ? 'All' : name)}</button>
         `).join('');
 
         const q = (state.searchQuery || '').toLowerCase().trim();
         let html = '';
 
-        b.categories.forEach((cat) => {
+        s.categories.forEach((cat) => {
           if (state.activeCategoryFilter !== 'ALL' && state.activeCategoryFilter !== cat.name) return;
-          const matchingClues = cat.clues.filter((cl) => {
+          const matchingClues = (cat.clues || []).filter((cl) => {
             if (!q) return true;
-            return (cl.clue || '').toLowerCase().includes(q) || (cl.answer || '').toLowerCase().includes(q) || cat.name.toLowerCase().includes(q);
+            return (cl.clue || '').toLowerCase().includes(q)
+              || (cl.answer || '').toLowerCase().includes(q)
+              || cat.name.toLowerCase().includes(q)
+              || String(cl.value).includes(q);
           });
           if (matchingClues.length === 0) return;
 
           html += `<div class="card card-sm"><h4 style="margin:0 0 8px; color:var(--live);">${escapeHtml(cat.name)}</h4>`;
           matchingClues.forEach((cl) => {
             html += `
-              <div style="padding:10px 0; border-top:1px solid var(--border); opacity:${cl.played ? 0.55 : 1};">
+              <div style="padding:10px 0; border-top:1px solid var(--border); opacity:${cl.played ? 0.58 : 1};">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="flex items-center gap-1">
-                    <span class="font-mono text-gold" style="font-size:0.84rem; font-weight:800;">$${cl.value}</span>
+                    <span class="font-mono text-gold" style="font-size:0.86rem; font-weight:800;">$${cl.value}</span>
                     ${cl.dd ? '<span class="pill pill-gold" style="font-size:0.64rem; padding:1px 6px;">DD</span>' : ''}
-                    ${cl.hasImage ? '<span class="pill pill-live" style="font-size:0.64rem; padding:1px 6px;">IMG</span>' : ''}
+                    ${cl.hasImg ? '<span class="pill pill-live" style="font-size:0.64rem; padding:1px 6px;">IMG</span>' : ''}
                     ${cl.played ? '<span class="pill" style="font-size:0.64rem; padding:1px 6px;">PLAYED</span>' : ''}
                   </div>
                   ${cl.played
@@ -3546,23 +3534,23 @@
                     : `<button class="btn btn-xs btn-primary" data-ropen="${cl.cIdx},${cl.rIdx}">Open on TV</button>`
                   }
                 </div>
-                <div style="font-size:0.86rem; margin-top:4px;">${escapeHtml(cl.clue)}</div>
-                <div style="font-size:0.92rem; font-weight:800; color:var(--gold); margin-top:4px;">Answer: ${escapeHtml(cl.answer)}</div>
+                <div style="font-size:0.86rem; margin-top:5px;">${escapeHtml(cl.clue)}</div>
+                <div class="sheet-answer-box">ANSWER: ${escapeHtml(cl.answer)}</div>
               </div>
             `;
           });
           html += '</div>';
         });
 
-        if (b.finalJeopardy) {
+        if (s.finalJeopardy) {
           html += `
             <div class="card card-sm" style="border-color:var(--gold);">
               <div class="flex items-center justify-between gap-2" style="margin-bottom:6px;">
-                <h4 style="margin:0; color:var(--gold);">FINAL JEOPARDY: ${escapeHtml(b.finalJeopardy.category)}</h4>
+                <h4 style="margin:0; color:var(--gold);">FINAL JEOPARDY: ${escapeHtml(s.finalJeopardy.category)}</h4>
                 <button class="btn btn-xs btn-gold" id="remote-sheet-fj-btn">Start FJ</button>
               </div>
-              <div style="font-size:0.86rem;">${escapeHtml(b.finalJeopardy.clue)}</div>
-              <div style="font-size:0.94rem; font-weight:800; color:var(--gold); margin-top:4px;">Answer: ${escapeHtml(b.finalJeopardy.answer)}</div>
+              <div style="font-size:0.86rem;">${escapeHtml(s.finalJeopardy.clue)}</div>
+              <div class="sheet-answer-box">ANSWER: ${escapeHtml(s.finalJeopardy.answer)}</div>
             </div>
           `;
         }
@@ -3571,23 +3559,23 @@
       }
 
       /* ========================================================================
-         14. QR HELPERS & PERSISTENT EVENT DELEGATION
+         15. QR HELPERS & EVENT WIRING
          ======================================================================== */
       function getBaseUrl() { return window.location.origin + window.location.pathname; }
 
       function getPlayerJoinUrl() {
-        return `${getBaseUrl()}?room=${state.roomCode}&mode=player&b=${state.activeBroker}`;
+        return `${getBaseUrl()}?room=${state.roomCode}&b=${state.brokerIndex}`;
       }
 
       function getRemoteJoinUrl() {
-        return `${getBaseUrl()}?room=${state.roomCode}&mode=remote&b=${state.activeBroker}`;
+        return `${getBaseUrl()}?room=${state.roomCode}&b=${state.brokerIndex}&mode=remote`;
       }
 
       function refreshInviteModal() {
         const url = getPlayerJoinUrl();
         $('invite-room-code').textContent = state.roomCode;
         $('invite-url-text').textContent = url;
-        $('host-broker-select').value = state.activeBroker;
+        $('host-broker-select').value = String(state.brokerIndex);
         renderQRCode($('invite-qr-box'), url);
       }
 
@@ -3595,16 +3583,27 @@
         renderQRCode($('rs-qr-box'), getRemoteJoinUrl());
       }
 
+      function switchHostBroker(newIdx) {
+        state.brokerIndex = Math.max(0, Math.min(BROKERS.length - 1, Number(newIdx) || 0));
+        $('host-topbar-broker').value = String(state.brokerIndex);
+        $('host-broker-select').value = String(state.brokerIndex);
+        const authTag = computeAuthTag(state.roomCode, state.hostPassword);
+        net.connectHost(state.roomCode, state.brokerIndex, authTag, handleHostIncomingMessage, (s) => { $('host-net-status').textContent = s; });
+        refreshInviteModal();
+        refreshRemoteSetupQR();
+        showToast(`Switched to Broker ${state.brokerIndex}: ${BROKERS[state.brokerIndex].name}`);
+      }
+
       function wireEvents() {
         // Global Topbar
         $('theme-select').addEventListener('change', (e) => {
           applyTheme(e.target.value);
-          if (state.view === 'host') broadcastHostState();
+          if (state.view === 'host') publishRetainedHostStates();
         });
         $('mute-btn').addEventListener('click', () => {
           state.muted = !state.muted;
           $('mute-btn').textContent = state.muted ? 'Sound: Off' : 'Sound: On';
-          if (state.view === 'host') broadcastHostState();
+          if (state.view === 'host') publishRetainedHostStates();
         });
         $('brand-home-btn').addEventListener('click', () => switchView('home'));
         $('home-nav-btn').addEventListener('click', () => switchView('home'));
@@ -3817,8 +3816,10 @@
           showToast('Final Jeopardy saved');
         });
 
-        // Host TV Modals
+        // Host TV Modals & Broker
         $('host-room-pill').addEventListener('click', () => copyText(state.roomCode));
+        $('host-topbar-broker').addEventListener('change', (e) => switchHostBroker(e.target.value));
+        $('host-broker-select').addEventListener('change', (e) => switchHostBroker(e.target.value));
         $('host-invite-btn').addEventListener('click', () => toggleTVQRModal(true));
         $('invite-close-btn').addEventListener('click', () => toggleTVQRModal(false));
         $('invite-copy-btn').addEventListener('click', () => copyText(getPlayerJoinUrl()));
@@ -3828,16 +3829,11 @@
           safeSSSet(SS_ROOM_KEY, state.roomCode);
           $('host-room-code').textContent = state.roomCode;
           state.connectedPhones.clear();
-          state.authenticatedRemotes.clear();
-          net.connectHost(state.roomCode, state.activeBroker, handleHostIncomingMessage, (s) => { $('host-net-status').textContent = s; });
+          const authTag = computeAuthTag(state.roomCode, state.hostPassword);
+          net.connectHost(state.roomCode, state.brokerIndex, authTag, handleHostIncomingMessage, (s) => { $('host-net-status').textContent = s; });
           refreshInviteModal();
+          refreshRemoteSetupQR();
           showToast(`New Room Code: ${state.roomCode}`);
-        });
-        $('host-broker-select').addEventListener('change', (e) => {
-          state.activeBroker = e.target.value;
-          net.connectHost(state.roomCode, state.activeBroker, handleHostIncomingMessage, (s) => { $('host-net-status').textContent = s; });
-          refreshInviteModal();
-          showToast(`Switched broker to ${state.activeBroker.toUpperCase()}`);
         });
 
         $('host-remote-setup-btn').addEventListener('click', () => {
@@ -3858,27 +3854,43 @@
           const val = $('rs-pass-input').value.trim();
           if (!val) return showToast('Password cannot be empty.');
           if (val !== state.hostPassword) {
-            state.authenticatedRemotes.forEach((ts, rId) => {
-              net.publish(net.topic(state.roomCode, `remote/${rId}`), { type: 'REMOTE_REVOKED' });
-            });
-            state.authenticatedRemotes.clear();
-            renderLiveScores();
+            const oldTag = computeAuthTag(state.roomCode, state.hostPassword);
+            const newTag = computeAuthTag(state.roomCode, val);
+            // Notify active remotes on old channel, then clear old retained message
+            net.publish(net.topic(state.roomCode, `rstate/${oldTag}`), { type: 'REVOKED' }, { qos: 1 });
+            setTimeout(() => {
+              net.publish(net.topic(state.roomCode, `rstate/${oldTag}`), '', { retain: true, qos: 1 });
+            }, 150);
+            net.unsubscribe(net.topic(state.roomCode, `rcmd/${oldTag}`));
+            state.hostPassword = val;
+            safeLSSet(LS_REMOTE_PASS_KEY, val);
+            net.subscribe(net.topic(state.roomCode, `rcmd/${newTag}`));
+            publishRetainedHostStates();
           }
-          state.hostPassword = val;
-          safeLSSet(LS_REMOTE_PASS_KEY, val);
           refreshRemoteSetupQR();
-          showToast('Host Password saved!');
+          showToast('Host Password saved & retained state updated!');
         });
         $('rs-copy-link-btn').addEventListener('click', () => copyText(getRemoteJoinUrl()));
         $('rs-test-tab-btn').addEventListener('click', () => window.open(getRemoteJoinUrl(), '_blank'));
 
-        // TV Discreet Players Kick-Only Modal
+        // TV Discreet Players Modal (Add / Kick only, no score controls)
         $('host-players-btn').addEventListener('click', () => {
           state.tvPendingKickId = null;
           renderTVPlayersModal();
           $('modal-tv-players').classList.remove('hidden');
         });
         $('tvp-close-btn').addEventListener('click', () => $('modal-tv-players').classList.add('hidden'));
+        $('tvp-add-btn').addEventListener('click', () => {
+          const inp = $('tvp-add-input');
+          const name = inp.value.trim();
+          if (!name) return;
+          state.players.push({ id: 'p-' + Date.now(), name, score: 0, key: '', isPhone: false });
+          savePlayersPersistent();
+          inp.value = '';
+          renderLiveScores();
+          renderTVPlayersModal();
+          publishRetainedHostStates();
+        });
         $('tvp-list').addEventListener('click', (e) => {
           const kBtn = e.target.closest('button[data-tvkick]');
           if (kBtn) { state.tvPendingKickId = kBtn.dataset.tvkick; renderTVPlayersModal(); return; }
@@ -3912,17 +3924,17 @@
           $('buzzer-join-panel').classList.remove('hidden');
         });
         $('buzzer-switch-broker-btn').addEventListener('click', () => {
-          const next = state.buzzerBroker === 'emqx' ? 'hivemq' : 'emqx';
-          $('buzzer-broker-select').value = next;
+          const next = (state.buzzerBrokerIndex + 1) % BROKERS.length;
+          $('buzzer-broker-select').value = String(next);
           connectPhoneBuzzer();
         });
         $('mega-buzzer-btn').addEventListener('click', () => {
           if ($('mega-buzzer-btn').disabled) return;
           try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
-          net.publish(net.topic(state.buzzerRoom, 'to_host'), {
-            type: 'PLAYER_BUZZ',
+          net.publish(net.topic(state.buzzerRoom, 'pcmd'), {
+            type: 'BUZZ',
             playerId: state.playerId
-          });
+          }, { qos: 1 });
         });
 
         // Private Host Remote Navigation & Login
@@ -3937,16 +3949,17 @@
         });
         $('remote-connect-btn').addEventListener('click', connectHostRemote);
         $('remote-switch-broker-btn').addEventListener('click', () => {
-          const next = state.remoteBroker === 'emqx' ? 'hivemq' : 'emqx';
-          $('remote-broker-select').value = next;
+          const next = (state.remoteBrokerIndex + 1) % BROKERS.length;
+          $('remote-broker-select').value = String(next);
           connectHostRemote();
         });
         $('remote-top-buzz-toggle').addEventListener('click', () => sendRemoteCmd('TOGGLE_BUZZERS'));
-        $('remote-sync-btn').addEventListener('click', () => { sendRemoteSync(); showToast('Syncing with TV...'); });
+        $('remote-sync-btn').addEventListener('click', sendRemoteSyncReq);
         $('remote-lock-btn').addEventListener('click', () => {
-          stopRemoteAuthRetries();
+          stopRemoteProbeTimer();
           net.disconnect();
           state.remoteUnlocked = false;
+          state.remoteState = null;
           $('remote-active-panel').classList.add('hidden');
           $('remote-login-panel').classList.remove('hidden');
         });
@@ -3983,11 +3996,11 @@
           setRemoteTab('live');
         });
         $('remote-board-reset-btn').addEventListener('click', () => {
-          if (state.remoteResetConfirm === 'board') {
-            state.remoteResetConfirm = null;
+          if (state.remoteResetConfirm) {
+            state.remoteResetConfirm = false;
             sendRemoteCmd('RESET_BOARD', { resetScores: false });
           } else {
-            state.remoteResetConfirm = 'board';
+            state.remoteResetConfirm = true;
             renderRemoteBoardTab();
           }
         });
@@ -3996,8 +4009,7 @@
         $('remote-idle-board-btn').addEventListener('click', () => setRemoteTab('board'));
         $('remote-idle-answers-btn').addEventListener('click', () => setRemoteTab('answers'));
         $('remote-zoom-img-btn').addEventListener('click', () => sendRemoteCmd('TOGGLE_IMAGE_ZOOM'));
-        $('remote-unlock-buzz-btn').addEventListener('click', () => sendRemoteCmd('SET_BUZZERS', { open: true }));
-        $('remote-lock-buzz-btn').addEventListener('click', () => sendRemoteCmd('SET_BUZZERS', { open: false }));
+        $('remote-big-buzz-btn').addEventListener('click', () => sendRemoteCmd('TOGGLE_BUZZERS'));
         $('remote-clear-buzz-btn').addEventListener('click', () => sendRemoteCmd('CLEAR_BUZZ'));
         $('remote-live-autoopen-chk').addEventListener('change', (e) => sendRemoteCmd('SET_AUTO_OPEN', { value: e.target.checked }));
         $('remote-correct-btn').addEventListener('click', () => sendRemoteCmd('GRADE_CORRECT'));
@@ -4142,23 +4154,23 @@
           if (sfxBtn) sendRemoteCmd('PLAY_SFX', { sfx: sfxBtn.dataset.rsfx });
         });
 
-        // Auto-reconnect on phone wake
+        // Auto-resync on phone wake
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState !== 'visible') return;
           if (state.view === 'buzzer' && state.buzzerRoom && !state.buzzerKicked && !$('buzzer-active-panel').classList.contains('hidden')) {
-            net.publish(net.topic(state.buzzerRoom, 'to_host'), {
-              type: 'PLAYER_JOIN',
+            net.publish(net.topic(state.buzzerRoom, 'pcmd'), {
+              type: 'JOIN',
               playerId: state.playerId,
               name: state.buzzerName
-            });
+            }, { qos: 1 });
           } else if (state.view === 'remote' && state.remoteUnlocked && state.remoteRoom) {
-            sendRemoteAuth();
+            sendRemoteSyncReq();
           }
         });
       }
 
       /* ========================================================================
-         15. INITIALIZATION
+         16. INITIALIZATION
          ======================================================================== */
       function init() {
         applyTheme(state.theme);
@@ -4167,16 +4179,16 @@
         const params = new URLSearchParams(window.location.search);
         const urlRoom = (params.get('room') || '').trim().toUpperCase();
         const urlMode = (params.get('mode') || '').trim().toLowerCase();
-        const urlBroker = (params.get('b') || 'emqx').trim().toLowerCase();
-        const validBroker = ['emqx', 'hivemq'].includes(urlBroker) ? urlBroker : 'emqx';
+        const rawB = params.get('b');
+        const parsedB = rawB !== null && !isNaN(Number(rawB)) ? Math.max(0, Math.min(BROKERS.length - 1, Number(rawB))) : 0;
 
         if (urlRoom && urlMode === 'remote') {
           $('remote-room-input').value = urlRoom;
-          $('remote-broker-select').value = validBroker;
+          $('remote-broker-select').value = String(parsedB);
           switchView('remote');
         } else if (urlRoom) {
           $('buzzer-room-input').value = urlRoom;
-          $('buzzer-broker-select').value = validBroker;
+          $('buzzer-broker-select').value = String(parsedB);
           switchView('buzzer');
         } else {
           renderHome();
