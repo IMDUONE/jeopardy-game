@@ -1,0 +1,1124 @@
+<!-- ... existing code ... -->
+    #qr-code-box img, #qr-code-box canvas,
+    #remote-qr-code-box img, #remote-qr-code-box canvas {
+      margin: 0 auto;
+      border-radius: 10px;
+    }
+
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+<!-- ... existing code ... -->
+    const LiveNet = {
+      hostPeer: null,
+      hostConns: new Map(), // peerId -> DataConnection (player buzzers)
+      remoteConns: new Map(), // peerId -> DataConnection (authenticated private host remotes)
+      hostStatus: 'offline', // 'offline' | 'connecting' | 'online' | 'error'
+      playerPeer: null,
+      playerConn: null,
+      joinTimeout: null,
+      joinBusy: false
+    };
+
+    function isPeerJsAvailable() {
+      return typeof window.Peer === 'function';
+    }
+
+    function teardownHostNet() {
+      try {
+        LiveNet.hostConns.forEach(c => { try { c.close(); } catch (_) {} });
+        LiveNet.hostConns.clear();
+        LiveNet.remoteConns.forEach(c => { try { c.close(); } catch (_) {} });
+        LiveNet.remoteConns.clear();
+        if (LiveNet.hostPeer) {
+          LiveNet.hostPeer.destroy();
+          LiveNet.hostPeer = null;
+        }
+      } catch (_) {}
+      LiveNet.hostStatus = 'offline';
+    }
+
+    function disconnectAllRemotes(reasonMsg = 'Host disconnected remote session.') {
+      LiveNet.remoteConns.forEach((conn) => {
+        try {
+          if (conn.open) {
+            conn.send({ type: 'remote_kicked', message: reasonMsg });
+          }
+          conn.close();
+        } catch (_) {}
+      });
+      LiveNet.remoteConns.clear();
+    }
+<!-- ... existing code ... -->
+          conn.on('close', () => {
+            LiveNet.hostConns.delete(conn.peer);
+            if (LiveNet.remoteConns.delete(conn.peer)) {
+              render();
+            }
+          });
+
+          conn.on('error', () => {
+            LiveNet.hostConns.delete(conn.peer);
+            if (LiveNet.remoteConns.delete(conn.peer)) {
+              render();
+            }
+          });
+        });
+<!-- ... existing code ... -->
+        ac.buzzersOpen = false;
+        SoundFX.buzzIn();
+        broadcastHostState();
+        render();
+      } else if (msg.type === 'remote_auth') {
+        const expectedPw = (live.remotePassword || '').trim();
+        const providedPw = String(msg.password || '');
+        if (!expectedPw || providedPw !== expectedPw) {
+          try {
+            if (conn.open) {
+              conn.send({
+                type: 'remote_auth_error',
+                message: !expectedPw
+                  ? 'No Host Remote password is set yet on the host screen.'
+                  : 'Incorrect Host Remote password.'
+              });
+            }
+          } catch (_) {}
+          return;
+        }
+        // Authenticated: move connection out of public player map into private remote map
+        LiveNet.hostConns.delete(conn.peer);
+        LiveNet.remoteConns.set(conn.peer, conn);
+        showToast('🔐 Private Host Remote connected!', 'success');
+        try {
+          if (conn.open) {
+            conn.send({ type: 'remote_auth_ok', remote: buildRemotePayload() });
+          }
+        } catch (_) {}
+        render();
+      } else if (msg.type === 'remote_cmd') {
+        // Strict check: only authenticated remote connections can execute host commands
+        if (!LiveNet.remoteConns.has(conn.peer)) return;
+        handleHostRemoteCommand(msg);
+      }
+    }
+
+    function handleHostRemoteCommand(msg) {
+      const live = state.live;
+      if (!live) return;
+      const ac = live.activeClue;
+      const action = msg.action;
+
+      if (action === 'toggle_buzzers' && ac && !ac.isDD && !ac.buzzedPlayerId) {
+        ac.buzzersOpen = !ac.buzzersOpen;
+        if (ac.buzzersOpen) SoundFX.tileSelect();
+        broadcastHostState();
+        render();
+      } else if (action === 'toggle_reveal' && ac && (!ac.isDD || ac.ddStage === 'clue')) {
+        ac.answerRevealed = !ac.answerRevealed;
+        broadcastHostState();
+        render();
+      } else if (action === 'close_clue' && ac) {
+        closeClueModal();
+      } else if (action === 'grade_correct' && ac && !ac.isDD) {
+        const pid = String(msg.playerId || ac.buzzedPlayerId || '');
+        if (!pid) return;
+        applyScoreDelta(pid, ac.value, `Correct (+${formatMoney(ac.value)})`, true);
+        SoundFX.correct();
+        closeClueModal();
+      } else if (action === 'grade_wrong' && ac && !ac.isDD) {
+        const pid = String(msg.playerId || ac.buzzedPlayerId || '');
+        if (!pid || ac.wrongPlayers.includes(pid)) return;
+        applyScoreDelta(pid, -ac.value, `Wrong (-${formatMoney(ac.value)})`, false);
+        ac.wrongPlayers.push(pid);
+        if (ac.buzzedPlayerId === pid) {
+          ac.buzzedPlayerId = null;
+          ac.buzzedPlayerName = '';
+          ac.buzzedAt = null;
+          ac.buzzersOpen = true;
+        }
+        SoundFX.wrong();
+        broadcastHostState();
+        render();
+      } else if (action === 'dd_grade' && ac && ac.isDD && ac.ddStage === 'clue') {
+        const isCorrect = !!msg.correct;
+        const delta = isCorrect ? ac.ddWager : -ac.ddWager;
+        applyScoreDelta(ac.ddPlayerId, delta, `Daily Double (${formatMoney(delta)})`, isCorrect);
+        if (isCorrect) SoundFX.correct();
+        else SoundFX.wrong();
+        closeClueModal();
+      }
+    }
+
+    function broadcastHostState() {
+      if (!state.live) return;
+      if (LiveNet.hostConns.size > 0) {
+        const payload = buildRoomPayload();
+        if (payload) {
+          LiveNet.hostConns.forEach((conn) => {
+            if (conn && conn.open) {
+              try {
+                conn.send({ type: 'state', room: payload });
+              } catch (_) {}
+            }
+          });
+        }
+      }
+      if (LiveNet.remoteConns.size > 0) {
+        const remotePayload = buildRemotePayload();
+        if (remotePayload) {
+          LiveNet.remoteConns.forEach((conn) => {
+            if (conn && conn.open) {
+              try {
+                conn.send({ type: 'remote_state', remote: remotePayload });
+              } catch (_) {}
+            }
+          });
+        }
+      }
+    }
+<!-- ... existing code ... -->
+      } catch (err) {
+        teardownPlayerNet();
+        showToast('Could not connect: ' + err.message, 'error');
+        render();
+      }
+    }
+
+    function connectRemoteToRoom(roomCode, password) {
+      if (!isPeerJsAvailable()) {
+        showToast('Network library did not load. Check your internet connection.', 'error');
+        return;
+      }
+
+      teardownPlayerNet();
+      LiveNet.joinBusy = true;
+      state.remoteAuthError = '';
+      render();
+
+      const targetPeerId = PEER_ROOM_PREFIX + roomCode.toUpperCase();
+
+      try {
+        const peer = new window.Peer(undefined, PEER_CONFIG);
+        LiveNet.playerPeer = peer;
+
+        LiveNet.joinTimeout = setTimeout(() => {
+          if (LiveNet.joinBusy) {
+            teardownPlayerNet();
+            state.remoteAuthError = `Could not reach room "${roomCode.toUpperCase()}". Make sure your host has started the game!`;
+            render();
+          }
+        }, 12000);
+
+        peer.on('open', () => {
+          if (LiveNet.playerPeer !== peer) return;
+          const conn = peer.connect(targetPeerId, { reliable: true });
+          LiveNet.playerConn = conn;
+
+          conn.on('open', () => {
+            if (LiveNet.playerConn !== conn) return;
+            conn.send({ type: 'remote_auth', password });
+          });
+
+          conn.on('data', (msg) => {
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'remote_auth_error') {
+              if (LiveNet.joinTimeout) {
+                clearTimeout(LiveNet.joinTimeout);
+                LiveNet.joinTimeout = null;
+              }
+              teardownPlayerNet();
+              state.remoteAuthError = msg.message || 'Incorrect password.';
+              render();
+            } else if (msg.type === 'remote_auth_ok' || msg.type === 'remote_state') {
+              if (LiveNet.joinTimeout) {
+                clearTimeout(LiveNet.joinTimeout);
+                LiveNet.joinTimeout = null;
+              }
+              const wasJoining = LiveNet.joinBusy;
+              LiveNet.joinBusy = false;
+              state.remoteAuthError = '';
+
+              if (!state.remoteSession) {
+                state.remoteSession = {
+                  roomCode: roomCode.toUpperCase(),
+                  password,
+                  connected: true,
+                  tab: 'live', // 'live' | 'sheet'
+                  data: msg.remote
+                };
+              } else {
+                state.remoteSession.data = msg.remote;
+                state.remoteSession.connected = true;
+              }
+
+              if (wasJoining || state.view === 'remote_join') {
+                state.view = 'remote';
+                showToast(`🔐 Host Remote unlocked for Room ${roomCode.toUpperCase()}!`, 'success');
+              }
+              render();
+            } else if (msg.type === 'remote_kicked') {
+              teardownPlayerNet();
+              state.remoteSession = null;
+              state.remoteAuthError = msg.message || 'Host disconnected this remote.';
+              state.view = 'remote_join';
+              showToast(state.remoteAuthError, 'warning');
+              render();
+            }
+          });
+
+          conn.on('close', () => {
+            if (state.remoteSession) {
+              state.remoteSession.connected = false;
+              render();
+            }
+          });
+
+          conn.on('error', () => {
+            if (state.remoteSession) {
+              state.remoteSession.connected = false;
+              render();
+            }
+          });
+        });
+
+        peer.on('error', (err) => {
+          if (LiveNet.playerPeer !== peer) return;
+          const errType = err?.type || '';
+          if (LiveNet.joinBusy) {
+            teardownPlayerNet();
+            state.remoteAuthError = errType === 'peer-unavailable'
+              ? `Room "${roomCode.toUpperCase()}" not found. Double-check the Room Code!`
+              : 'Connection failed. Please check Wi-Fi/internet and try again.';
+            render();
+          } else if (state.remoteSession) {
+            state.remoteSession.connected = false;
+            render();
+          }
+        });
+      } catch (err) {
+        teardownPlayerNet();
+        state.remoteAuthError = 'Could not connect: ' + err.message;
+        render();
+      }
+    }
+
+    /*************************************************************************
+     * 2. SYNTHESIZED WEB AUDIO SOUND EFFECTS (NO EXTERNAL AUDIO URLS)
+<!-- ... existing code ... -->
+    const STORAGE_GAMES_KEY = 'jeopardy_host_games_v2';
+    const STORAGE_PLAYERS_KEY = 'jeopardy_host_players_v2';
+    const STORAGE_REMOTE_PW_KEY = 'jeopardy_host_remote_pw_v1';
+
+    function uid() {
+<!-- ... existing code ... -->
+    function getJoinUrl(roomCode) {
+      const base = window.location.href.split('?')[0].split('#')[0];
+      return `${base}?room=${encodeURIComponent(roomCode)}`;
+    }
+
+    function getRemoteJoinUrl(roomCode) {
+      const base = window.location.href.split('?')[0].split('#')[0];
+      return `${base}?room=${encodeURIComponent(roomCode)}&mode=remote`;
+    }
+
+    function showToast(message, type = 'info') {
+<!-- ... existing code ... -->
+    const state = {
+      view: 'lobby', // 'lobby' | 'join' | 'player' | 'remote_join' | 'remote' | 'editor' | 'game'
+      games: [createSampleGame()],
+      playersConfig: {
+        buzzersEnabled: true,
+        players: [
+          { id: 'p1', name: 'Player 1', key: 'A' },
+          { id: 'p2', name: 'Player 2', key: 'L' },
+          { id: 'p3', name: 'Player 3', key: 'G' }
+        ]
+      },
+      hostRemotePassword: '',
+      prefillRoomCode: '',
+      showHostHelpModal: false,
+      remoteAuthError: '',
+      showRemoteJoinPw: false,
+      editingGame: null,
+      editingCell: null, // { catIdx, rowIdx }
+      live: null,
+      playerSession: null, // { roomCode, playerId, playerName, connected, roomData }
+      remoteSession: null // { roomCode, password, connected, tab, data }
+    };
+
+    function loadPersistedData() {
+      try {
+        const savedGames = localStorage.getItem(STORAGE_GAMES_KEY);
+        if (savedGames) {
+          const parsed = JSON.parse(savedGames);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            state.games = parsed;
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const savedPlayers = localStorage.getItem(STORAGE_PLAYERS_KEY);
+        if (savedPlayers) {
+          const parsed = JSON.parse(savedPlayers);
+          if (parsed && Array.isArray(parsed.players) && parsed.players.length >= 2) {
+            state.playersConfig = parsed;
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const savedPw = localStorage.getItem(STORAGE_REMOTE_PW_KEY);
+        if (typeof savedPw === 'string') {
+          state.hostRemotePassword = savedPw;
+        }
+      } catch (_) {}
+    }
+
+    function savePersistedData() {
+      try {
+        localStorage.setItem(STORAGE_GAMES_KEY, JSON.stringify(state.games));
+        localStorage.setItem(STORAGE_PLAYERS_KEY, JSON.stringify(state.playersConfig));
+        localStorage.setItem(STORAGE_REMOTE_PW_KEY, state.hostRemotePassword || '');
+      } catch (_) {}
+    }
+
+    /*************************************************************************
+     * 5. LIVE ROOM PAYLOAD & GAME LIFECYCLE
+     *************************************************************************/
+    function buildRoomPayload() {
+<!-- ... existing code ... -->
+      return {
+        roomCode: live.roomCode,
+        gameTitle: live.game.title,
+        status: live.finalStage === 'podium' ? 'podium' : (live.finalStage ? 'final' : 'playing'),
+        players: live.players,
+        currentTurnIdx: live.currentTurnIdx,
+        activeClue: cluePayload,
+        finalStage: live.finalStage,
+        finalData: finalPayload,
+        updatedAt: Date.now()
+      };
+    }
+
+    function buildRemotePayload() {
+      const live = state.live;
+      if (!live) return null;
+
+      let activeClue = null;
+      if (live.activeClue) {
+        const ac = live.activeClue;
+        const ddPlayer = ac.isDD ? live.players.find(p => p.id === ac.ddPlayerId) : null;
+        activeClue = {
+          catIdx: ac.catIdx,
+          rowIdx: ac.rowIdx,
+          catName: live.game.categories[ac.catIdx].name,
+          value: ac.value,
+          clue: ac.data.clue || '',
+          answer: ac.data.answer || '',
+          isDD: !!ac.isDD,
+          ddStage: ac.ddStage,
+          ddPlayerId: ac.ddPlayerId,
+          ddPlayerName: ddPlayer ? ddPlayer.name : '',
+          ddWager: ac.ddWager,
+          buzzersOpen: !!ac.buzzersOpen,
+          buzzedPlayerId: ac.buzzedPlayerId || null,
+          buzzedPlayerName: ac.buzzedPlayerName || '',
+          wrongPlayers: ac.wrongPlayers || [],
+          answerRevealed: !!ac.answerRevealed
+        };
+      }
+
+      return {
+        roomCode: live.roomCode,
+        gameTitle: live.game.title,
+        players: live.players,
+        currentTurnIdx: live.currentTurnIdx,
+        played: live.played,
+        activeClue,
+        finalStage: live.finalStage,
+        finalJeopardy: live.game.finalJeopardy || { category: 'FINAL CATEGORY', clue: '', answer: '' },
+        board: {
+          rowValues: live.game.rowValues,
+          categories: live.game.categories
+        },
+        updatedAt: Date.now()
+      };
+    }
+
+    function startLiveGame(gameObj) {
+      teardownHostNet();
+      teardownPlayerNet();
+      stopConfetti();
+
+      const roomCode = generateRoomCode();
+      const players = state.playersConfig.players.map((p, idx) => ({
+        id: p.id || `p_${idx + 1}`,
+        name: (p.name || `Player ${idx + 1}`).trim(),
+        key: (p.key || '').trim().toUpperCase().slice(0, 1),
+        score: 0,
+        isRemote: false
+      }));
+
+      state.live = {
+        roomCode,
+        game: JSON.parse(JSON.stringify(gameObj)),
+        players,
+        buzzersEnabled: !!state.playersConfig.buzzersEnabled,
+        autoOpenBuzzers: false,
+        showInviteModal: false,
+        showRemoteModal: false,
+        showRemoteModalPw: false,
+        remotePassword: state.hostRemotePassword || '',
+        currentTurnIdx: 0,
+        played: {},
+        history: [],
+        activeClue: null,
+        adjustModalPlayerId: null,
+        finalStage: null, // null | 'wager' | 'clue' | 'grade' | 'podium'
+        finalData: null
+      };
+
+      state.view = 'game';
+      startHostPeer(roomCode);
+      render();
+    }
+<!-- ... existing code ... -->
+              <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                <button id="btn-nav-join" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/20 transition">
+                  🔔 Join as Buzzer
+                </button>
+                <button id="btn-nav-remote" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/20 transition">
+                  🔐 Host Remote
+                </button>
+                <button id="btn-host-help" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-medium transition">
+                  🚀 GitHub Pages Guide
+                </button>
+<!-- ... existing code ... -->
+    function bindLobbyEvents() {
+      const goJoin = () => {
+        state.view = 'join';
+        render();
+      };
+      document.getElementById('btn-nav-join').onclick = goJoin;
+      document.getElementById('btn-hero-join').onclick = goJoin;
+      document.getElementById('btn-nav-remote').onclick = () => {
+        state.remoteAuthError = '';
+        state.view = 'remote_join';
+        render();
+      };
+
+      document.getElementById('btn-host-help').onclick = () => {
+<!-- ... existing code ... -->
+    /*************************************************************************
+     * 10B. VIEW 3B & 3C: PRIVATE HOST REMOTE (PASSWORD-PROTECTED)
+     *************************************************************************/
+    function renderRemoteJoinView() {
+      const peerOk = isPeerJsAvailable();
+      return `
+        <div class="min-h-screen flex flex-col bg-slate-950 p-4">
+          <div class="max-w-md w-full mx-auto my-auto bg-slate-900 border-2 border-indigo-500/70 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+            <div class="flex items-center justify-between">
+              <button id="btn-rjoin-back" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">
+                ← Back
+              </button>
+              <span class="font-board text-indigo-300 text-lg tracking-wider flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full ${peerOk ? 'bg-emerald-400' : 'bg-rose-500'}"></span>
+                PRIVATE HOST REMOTE
+              </span>
+            </div>
+
+            <div class="text-center space-y-1">
+              <div class="text-4xl mb-2">🔐</div>
+              <h2 class="font-board text-3xl text-white tracking-wide">HOST REMOTE LOGIN</h2>
+              <p class="text-xs text-slate-400">View secret answers &amp; control buzzers privately from your phone.</p>
+            </div>
+
+            ${state.remoteAuthError ? `
+              <div class="p-3 rounded-xl bg-rose-950/80 border border-rose-500/60 text-xs text-rose-200 font-semibold text-center">
+                ${escapeHtml(state.remoteAuthError)}
+              </div>
+            ` : ''}
+
+            <div class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Room Code</label>
+                <input
+                  id="input-rjoin-code"
+                  type="text"
+                  maxlength="4"
+                  value="${escapeHtml(state.prefillRoomCode || '')}"
+                  placeholder="e.g. JEP4"
+                  class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-400 rounded-xl px-4 py-3 text-center font-board text-3xl uppercase tracking-[0.25em] text-amber-400 outline-none"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Host Password</label>
+                <div class="relative">
+                  <input
+                    id="input-rjoin-pw"
+                    type="${state.showRemoteJoinPw ? 'text' : 'password'}"
+                    placeholder="Enter host password..."
+                    class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-400 rounded-xl pl-4 pr-16 py-3 text-base font-semibold text-white outline-none"
+                  />
+                  <button id="btn-rjoin-toggle-pw" type="button" class="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">
+                    ${state.showRemoteJoinPw ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+              </div>
+
+              <button id="btn-rjoin-submit" ${LiveNet.joinBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-extrabold text-base shadow-lg shadow-indigo-600/25 transition">
+                ${LiveNet.joinBusy ? 'Verifying Password...' : '🔐 Unlock Host Remote →'}
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function bindRemoteJoinEvents() {
+      document.getElementById('btn-rjoin-back').onclick = () => {
+        teardownPlayerNet();
+        state.remoteAuthError = '';
+        state.view = 'lobby';
+        render();
+      };
+
+      document.getElementById('btn-rjoin-toggle-pw').onclick = () => {
+        const curCode = document.getElementById('input-rjoin-code')?.value || '';
+        const curPw = document.getElementById('input-rjoin-pw')?.value || '';
+        state.prefillRoomCode = curCode.toUpperCase();
+        state.showRemoteJoinPw = !state.showRemoteJoinPw;
+        render();
+        const pwInp = document.getElementById('input-rjoin-pw');
+        if (pwInp) pwInp.value = curPw;
+      };
+
+      const doJoin = () => {
+        if (LiveNet.joinBusy) return;
+        const code = document.getElementById('input-rjoin-code').value.trim().toUpperCase();
+        const pw = document.getElementById('input-rjoin-pw').value;
+
+        if (code.length !== 4) {
+          state.remoteAuthError = 'Please enter a 4-character Room Code.';
+          render();
+          return;
+        }
+        if (!pw.trim()) {
+          state.remoteAuthError = 'Please enter the Host Password.';
+          render();
+          return;
+        }
+        state.prefillRoomCode = code;
+        connectRemoteToRoom(code, pw);
+      };
+
+      document.getElementById('btn-rjoin-submit').onclick = doJoin;
+      document.getElementById('input-rjoin-pw').onkeydown = (e) => {
+        if (e.key === 'Enter') doJoin();
+      };
+    }
+
+    function renderRemoteView() {
+      const rs = state.remoteSession;
+      if (!rs || !rs.data) return '';
+      const d = rs.data;
+      const ac = d.activeClue;
+      const tab = rs.tab || 'live';
+
+      let bodyHtml = '';
+
+      if (!rs.connected) {
+        bodyHtml = `
+          <div class="max-w-md w-full mx-auto my-auto bg-slate-900 border-2 border-rose-500 rounded-3xl p-8 text-center space-y-4 shadow-2xl">
+            <div class="text-5xl">📡</div>
+            <h2 class="font-board text-3xl text-rose-400 uppercase">DISCONNECTED</h2>
+            <p class="text-sm text-slate-300">Lost connection to Host Room <strong>${escapeHtml(rs.roomCode)}</strong>.</p>
+            <button id="btn-remote-reconnect" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-base transition">
+              🔄 Reconnect Host Remote
+            </button>
+          </div>
+        `;
+      } else if (tab === 'sheet') {
+        const board = d.board || { rowValues: [], categories: [] };
+        const played = d.played || {};
+        const fj = d.finalJeopardy || {};
+
+        bodyHtml = `
+          <div class="max-w-2xl w-full mx-auto space-y-4 pb-8">
+            <div class="text-xs text-slate-400 text-center">Private Answer Sheet — Only visible on your unlocked Host Remote</div>
+            ${board.categories.map((cat, cIdx) => `
+              <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
+                <div class="px-4 py-2.5 bg-blue-950/90 border-b border-blue-800/60 font-board text-lg text-amber-400 uppercase tracking-wide">
+                  ${escapeHtml(cat.name)}
+                </div>
+                <div class="divide-y divide-slate-800/80">
+                  ${cat.clues.map((cl, rIdx) => {
+                    const isPlayed = !!played[`${cIdx}-${rIdx}`];
+                    const val = board.rowValues[rIdx] || 0;
+                    return `
+                      <div class="p-3.5 space-y-1.5 ${isPlayed ? 'opacity-45 bg-slate-950/60' : ''}">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-board text-base text-amber-400">${formatMoney(val)}</span>
+                          <div class="flex items-center gap-1.5">
+                            ${cl.isDailyDouble ? '<span class="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold">✨ DAILY DOUBLE</span>' : ''}
+                            ${isPlayed ? '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-bold">PLAYED</span>' : ''}
+                          </div>
+                        </div>
+                        <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(cl.clue || '(No clue)')}</p>
+                        <div class="px-3 py-2 rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-sm font-bold text-emerald-300">
+                          ✓ ${escapeHtml(cl.answer || '(No answer)')}
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            `).join('')}
+
+            <div class="bg-slate-900 border-2 border-amber-500/50 rounded-2xl p-4 space-y-2 shadow-lg">
+              <div class="text-xs font-bold uppercase tracking-widest text-amber-400">🏆 Final Jeopardy • ${escapeHtml(fj.category || 'FINAL CATEGORY')}</div>
+              <p class="text-sm text-slate-200">${escapeHtml(fj.clue || '(No Final Jeopardy clue)')}</p>
+              <div class="px-3.5 py-2.5 rounded-xl bg-emerald-950/90 border border-emerald-400 text-base font-bold text-emerald-200">
+                ✓ ${escapeHtml(fj.answer || '(No Final Jeopardy answer)')}
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        // LIVE CLUE & CONTROLS TAB
+        if (d.finalStage) {
+          const fj = d.finalJeopardy || {};
+          bodyHtml = `
+            <div class="max-w-xl w-full mx-auto space-y-4">
+              <div class="bg-slate-900 border-2 border-amber-400 rounded-2xl p-5 space-y-4 shadow-xl">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold uppercase tracking-widest text-amber-400">🏆 FINAL JEOPARDY</span>
+                  <span class="px-2.5 py-0.5 rounded-lg bg-slate-800 text-xs font-bold text-slate-300 uppercase">${escapeHtml(d.finalStage)}</span>
+                </div>
+                <h3 class="font-board text-2xl text-white uppercase">${escapeHtml(fj.category || 'FINAL CATEGORY')}</h3>
+                <p class="text-sm text-slate-200 leading-relaxed">${escapeHtml(fj.clue || '(No clue entered)')}</p>
+                <div class="p-4 rounded-2xl bg-emerald-950 border-2 border-emerald-400 shadow-lg">
+                  <div class="text-[11px] font-extrabold uppercase tracking-widest text-emerald-300 mb-1">SECRET ANSWER</div>
+                  <div class="text-xl font-extrabold text-white">${escapeHtml(fj.answer || '(No answer entered)')}</div>
+                </div>
+              </div>
+              <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                <div class="text-xs font-bold uppercase text-slate-400">Current Scores</div>
+                ${(d.players || []).map(p => `
+                  <div class="flex items-center justify-between py-1.5 border-b border-slate-800/70 last:border-0">
+                    <span class="font-bold text-sm text-white">${escapeHtml(p.name)}</span>
+                    <span class="font-board text-lg ${p.score < 0 ? 'text-rose-400' : 'text-amber-400'}">${formatMoney(p.score)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        } else if (ac) {
+          const displayVal = ac.isDD ? ac.ddWager : ac.value;
+          bodyHtml = `
+            <div class="max-w-xl w-full mx-auto space-y-4 pb-6">
+              <!-- Active Clue Card -->
+              <div class="bg-slate-900 border border-blue-500/40 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xl">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="font-board text-lg text-blue-300 uppercase">${escapeHtml(ac.catName)}</span>
+                  <div class="flex items-center gap-2">
+                    ${ac.isDD ? '<span class="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-xs font-extrabold">✨ DAILY DOUBLE</span>' : ''}
+                    <span class="font-board text-xl text-amber-400">${formatMoney(displayVal)}</span>
+                  </div>
+                </div>
+                <p class="text-sm sm:text-base text-slate-100 leading-relaxed">${escapeHtml(ac.clue || '(No clue text)')}</p>
+
+                <!-- SECRET ANSWER BOX -->
+                <div class="p-4 rounded-2xl bg-gradient-to-br from-emerald-950 to-slate-950 border-2 border-emerald-400 shadow-lg">
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-[11px] font-extrabold uppercase tracking-widest text-amber-300">🔐 SECRET ANSWER</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded ${ac.answerRevealed ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}">
+                      ${ac.answerRevealed ? 'VISIBLE ON TV' : 'HIDDEN ON TV'}
+                    </span>
+                  </div>
+                  <div class="text-xl sm:text-2xl font-extrabold text-white leading-snug">
+                    ${escapeHtml(ac.answer || '(No answer entered)')}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Live Buzzer Banner & Remote Controls -->
+              ${ac.isDD ? `
+                <div class="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3">
+                  <div class="text-center">
+                    <div class="text-xs font-bold uppercase text-amber-400">Daily Double Player</div>
+                    <div class="text-lg font-extrabold text-white">${escapeHtml(ac.ddPlayerName || 'Player')} • Wager: ${formatMoney(ac.ddWager)}</div>
+                  </div>
+                  ${ac.ddStage === 'clue' ? `
+                    <div class="grid grid-cols-2 gap-2.5">
+                      <button data-rcmd="dd_correct" class="py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow">✓ Correct (+${formatMoney(ac.ddWager)})</button>
+                      <button data-rcmd="dd_wrong" class="py-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm shadow">✕ Wrong (-${formatMoney(ac.ddWager)})</button>
+                    </div>
+                  ` : `
+                    <div class="text-xs text-center text-slate-400">Lock the wager on the main board to reveal the clue.</div>
+                  `}
+                </div>
+              ` : `
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl">
+                  ${ac.buzzedPlayerId ? `
+                    <div class="p-3.5 rounded-xl bg-amber-400 text-slate-950 text-center space-y-1 shadow-lg">
+                      <div class="text-xs font-extrabold uppercase tracking-wider">🔔 BUZZED IN FIRST</div>
+                      <div class="font-board text-3xl uppercase">${escapeHtml(ac.buzzedPlayerName)}</div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                      <button data-rcmd="grade_correct" class="py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow">✓ Correct (+${formatMoney(ac.value)})</button>
+                      <button data-rcmd="grade_wrong" class="py-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm shadow">✕ Wrong &amp; Reopen</button>
+                    </div>
+                  ` : `
+                    <button data-rcmd="toggle_buzzers" class="w-full py-4 rounded-xl font-extrabold text-base shadow-lg transition ${ac.buzzersOpen ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-amber-500 hover:bg-amber-400 text-slate-950'}">
+                      ${ac.buzzersOpen ? '🔒 Lock Buzzers (Currently LIVE)' : '🔓 Open Buzzers'}
+                    </button>
+                  `}
+                </div>
+              `}
+
+              <!-- Board Display Controls -->
+              <div class="grid grid-cols-2 gap-2.5">
+                <button data-rcmd="toggle_reveal" class="py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm transition">
+                  ${ac.answerRevealed ? '🙈 Hide Answer on TV' : '👁 Reveal Answer on TV'}
+                </button>
+                <button data-rcmd="close_clue" class="py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm transition">
+                  ✕ Close Clue
+                </button>
+              </div>
+            </div>
+          `;
+        } else {
+          // On main board (no active clue)
+          bodyHtml = `
+            <div class="max-w-xl w-full mx-auto space-y-4">
+              <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-2 shadow-xl">
+                <div class="text-4xl">📺</div>
+                <h3 class="font-board text-2xl text-white uppercase">MAIN BOARD ACTIVE</h3>
+                <p class="text-xs text-slate-400 leading-relaxed">Select a clue on the main board to see its secret answer &amp; controls here—or switch to <strong>Full Answer Sheet</strong> above to preview any answer.</p>
+              </div>
+
+              <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 shadow-xl">
+                <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Live Scoreboard</div>
+                ${(d.players || []).map((p, idx) => `
+                  <div class="flex items-center justify-between px-3 py-2.5 rounded-xl ${idx === d.currentTurnIdx ? 'bg-blue-950/70 border border-amber-400/60' : 'bg-slate-950 border border-slate-800'}">
+                    <span class="font-bold text-sm text-white">${idx === d.currentTurnIdx ? '🎯 ' : ''}${escapeHtml(p.name)}</span>
+                    <span class="font-board text-xl ${p.score < 0 ? 'text-rose-400' : 'text-amber-400'}">${formatMoney(p.score)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      return `
+        <div class="min-h-screen flex flex-col bg-slate-950">
+          <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 space-y-2.5 sticky top-0 z-20">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full ${rs.connected ? 'bg-emerald-400' : 'bg-rose-500'} shrink-0"></span>
+                <span class="px-2.5 py-0.5 rounded-lg bg-indigo-950 border border-indigo-500/50 font-board text-amber-400 text-sm tracking-widest">${escapeHtml(rs.roomCode)}</span>
+                <span class="font-bold text-xs sm:text-sm text-indigo-200 truncate">🔐 Host Remote</span>
+              </div>
+              <button id="btn-remote-disconnect" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/70 text-slate-300 text-xs font-semibold transition">
+                Disconnect
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button data-remote-tab="live" class="py-2 rounded-xl text-xs sm:text-sm font-bold transition ${tab === 'live' ? 'bg-indigo-600 text-white shadow' : 'bg-slate-950 text-slate-400 hover:text-white'}">
+                🎛 Live Clue &amp; Controls
+              </button>
+              <button data-remote-tab="sheet" class="py-2 rounded-xl text-xs sm:text-sm font-bold transition ${tab === 'sheet' ? 'bg-indigo-600 text-white shadow' : 'bg-slate-950 text-slate-400 hover:text-white'}">
+                📋 Full Answer Sheet
+              </button>
+            </div>
+          </header>
+
+          <main class="flex-1 flex flex-col p-4">
+            ${bodyHtml}
+          </main>
+        </div>
+      `;
+    }
+
+    function bindRemoteEvents() {
+      const rs = state.remoteSession;
+      if (!rs) return;
+
+      document.getElementById('btn-remote-disconnect').onclick = () => {
+        teardownPlayerNet();
+        state.remoteSession = null;
+        state.view = 'lobby';
+        render();
+      };
+
+      document.querySelectorAll('[data-remote-tab]').forEach(btn => {
+        btn.onclick = () => {
+          rs.tab = btn.dataset.remoteTab;
+          render();
+        };
+      });
+
+      const reconnBtn = document.getElementById('btn-remote-reconnect');
+      if (reconnBtn) {
+        reconnBtn.onclick = () => {
+          connectRemoteToRoom(rs.roomCode, rs.password);
+        };
+      }
+
+      const sendRemoteCmd = (payload) => {
+        if (!LiveNet.playerConn || !LiveNet.playerConn.open) {
+          showToast('Not connected to host!', 'error');
+          return;
+        }
+        try {
+          LiveNet.playerConn.send({ type: 'remote_cmd', ...payload });
+        } catch (err) {
+          showToast('Command failed: ' + err.message, 'error');
+        }
+      };
+
+      document.querySelectorAll('[data-rcmd]').forEach(btn => {
+        btn.onclick = () => {
+          const cmd = btn.dataset.rcmd;
+          if (cmd === 'toggle_buzzers') sendRemoteCmd({ action: 'toggle_buzzers' });
+          else if (cmd === 'toggle_reveal') sendRemoteCmd({ action: 'toggle_reveal' });
+          else if (cmd === 'close_clue') sendRemoteCmd({ action: 'close_clue' });
+          else if (cmd === 'grade_correct') sendRemoteCmd({ action: 'grade_correct', playerId: rs.data?.activeClue?.buzzedPlayerId });
+          else if (cmd === 'grade_wrong') sendRemoteCmd({ action: 'grade_wrong', playerId: rs.data?.activeClue?.buzzedPlayerId });
+          else if (cmd === 'dd_correct') sendRemoteCmd({ action: 'dd_grade', correct: true });
+          else if (cmd === 'dd_wrong') sendRemoteCmd({ action: 'dd_grade', correct: false });
+        };
+      });
+    }
+
+    /*************************************************************************
+     * 11. VIEW 4: CUSTOM BOARD EDITOR
+<!-- ... existing code ... -->
+            <div class="flex gap-2">
+              <button id="btn-invite-copy-link" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition">
+                🔗 Copy Join Link
+              </button>
+              <button id="btn-invite-done" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition">
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRemoteInviteModal() {
+      const live = state.live;
+      if (!live || !live.showRemoteModal) return '';
+      const hasPw = !!(live.remotePassword && live.remotePassword.trim());
+      const remoteCount = LiveNet.remoteConns.size;
+
+      return `
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
+          <div class="bg-slate-900 border-2 border-indigo-500/70 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 my-auto">
+            <div class="flex items-center justify-between">
+              <span class="font-board text-xl text-indigo-300 tracking-wide">🔐 PRIVATE HOST REMOTE</span>
+              <button id="btn-rmodal-close" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm">✕</button>
+            </div>
+
+            <!-- Connection Status -->
+            <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+              <span class="font-semibold flex items-center gap-2 ${remoteCount > 0 ? 'text-emerald-400' : 'text-slate-400'}">
+                <span class="w-2 h-2 rounded-full ${remoteCount > 0 ? 'bg-emerald-400' : 'bg-slate-600'}"></span>
+                ${remoteCount > 0 ? `${remoteCount} Host Remote Connected` : 'No Host Remote Connected'}
+              </span>
+              ${remoteCount > 0 ? `
+                <button id="btn-rmodal-kick" class="px-2.5 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-200 font-bold text-[11px] transition">
+                  Disconnect Remote
+                </button>
+              ` : ''}
+            </div>
+
+            <!-- Set / Change Password -->
+            <div class="space-y-2 text-left">
+              <label class="block text-xs font-semibold text-slate-400 uppercase">Set / Change Host Password</label>
+              <div class="flex gap-2">
+                <div class="relative flex-1">
+                  <input
+                    id="input-rmodal-pw"
+                    type="${live.showRemoteModalPw ? 'text' : 'password'}"
+                    value="${escapeHtml(live.remotePassword || '')}"
+                    placeholder="Enter secret password..."
+                    class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-400 rounded-xl pl-3 pr-14 py-2 text-sm font-semibold text-white outline-none"
+                  />
+                  <button id="btn-rmodal-toggle-pw" type="button" class="absolute right-1.5 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300">
+                    ${live.showRemoteModalPw ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                <button id="btn-rmodal-save-pw" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shrink-0 transition">
+                  Update
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-400">Password is never placed in the QR code or URL, so friends cannot access answers even if they scan it.</p>
+            </div>
+
+            ${!hasPw ? `
+              <div class="p-3 rounded-xl bg-amber-950/70 border border-amber-500/40 text-xs text-amber-200 text-center font-semibold">
+                ⚠️ Set a password above before connecting your phone as a Host Remote.
+              </div>
+            ` : `
+              <div class="text-center space-y-3 pt-1">
+                <div class="text-xs uppercase tracking-widest text-slate-400">Room Code: <span class="font-board text-lg text-amber-400 tracking-widest">${escapeHtml(live.roomCode)}</span></div>
+                <div class="bg-white rounded-2xl p-3.5 inline-block mx-auto shadow-lg">
+                  <div id="remote-qr-code-box" class="w-[176px] h-[176px] flex items-center justify-center"></div>
+                </div>
+              </div>
+            `}
+
+            <div class="flex gap-2">
+              <button id="btn-rmodal-copy-link" ${!hasPw ? 'disabled' : ''} class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold text-sm transition">
+                🔗 Copy Remote Link
+              </button>
+              <button id="btn-rmodal-done" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition">
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderClueModal() {
+<!-- ... existing code ... -->
+              <button id="btn-show-invite" title="Show QR Code & Join Link for Friends" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition">
+                📱 QR / Invite
+              </button>
+              <button id="btn-show-remote" title="Connect Your Phone as a Private Password-Protected Host Remote" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow flex items-center gap-1.5 transition">
+                🔐 Host Remote
+                ${LiveNet.remoteConns.size > 0 ? '<span class="w-2 h-2 rounded-full bg-emerald-300"></span>' : ''}
+              </button>
+              <button id="btn-toggle-auto-open" title="Automatically unlock buzzers when opening a clue" class="px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${live.autoOpenBuzzers ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-300'}">
+<!-- ... existing code ... -->
+          ${renderInviteModal()}
+          ${renderRemoteInviteModal()}
+          ${renderClueModal()}
+          ${renderAdjustModal()}
+          ${renderFinalModal()}
+        </div>
+      `;
+    }
+
+    function bindGameEvents() {
+<!-- ... existing code ... -->
+      const showInviteBtn = document.getElementById('btn-show-invite');
+      if (showInviteBtn) {
+        showInviteBtn.onclick = () => {
+          live.showInviteModal = true;
+          render();
+        };
+      }
+
+      const showRemoteBtn = document.getElementById('btn-show-remote');
+      if (showRemoteBtn) {
+        showRemoteBtn.onclick = () => {
+          live.showRemoteModal = true;
+          render();
+        };
+      }
+
+      if (live.showInviteModal) {
+<!-- ... existing code ... -->
+        document.getElementById('btn-invite-copy-link').onclick = () => {
+          copyTextToClipboard(getJoinUrl(live.roomCode));
+        };
+      }
+
+      if (live.showRemoteModal) {
+        const rQrBox = document.getElementById('remote-qr-code-box');
+        if (rQrBox && typeof window.QRCode === 'function') {
+          rQrBox.innerHTML = '';
+          try {
+            new window.QRCode(rQrBox, {
+              text: getRemoteJoinUrl(live.roomCode),
+              width: 176,
+              height: 176,
+              colorDark: '#020617',
+              colorLight: '#ffffff',
+              correctLevel: window.QRCode.CorrectLevel.M
+            });
+          } catch (_) {
+            rQrBox.innerHTML = '<span class="text-xs text-slate-700 font-semibold">QR unavailable</span>';
+          }
+        }
+
+        const closeRModal = () => {
+          live.showRemoteModal = false;
+          live.showRemoteModalPw = false;
+          render();
+        };
+        document.getElementById('btn-rmodal-close').onclick = closeRModal;
+        document.getElementById('btn-rmodal-done').onclick = closeRModal;
+
+        document.getElementById('btn-rmodal-toggle-pw').onclick = () => {
+          const curVal = document.getElementById('input-rmodal-pw')?.value || '';
+          live.showRemoteModalPw = !live.showRemoteModalPw;
+          render();
+          const inp = document.getElementById('input-rmodal-pw');
+          if (inp) inp.value = curVal;
+        };
+
+        document.getElementById('btn-rmodal-save-pw').onclick = () => {
+          const newPw = (document.getElementById('input-rmodal-pw')?.value || '').trim();
+          const changed = newPw !== (live.remotePassword || '');
+          live.remotePassword = newPw;
+          state.hostRemotePassword = newPw;
+          savePersistedData();
+          if (changed && LiveNet.remoteConns.size > 0) {
+            disconnectAllRemotes('Host changed the remote password. Please log in again.');
+          }
+          showToast(newPw ? '🔐 Host Remote password updated!' : 'Host Remote password cleared.', 'success');
+          render();
+        };
+
+        const kickBtn = document.getElementById('btn-rmodal-kick');
+        if (kickBtn) {
+          kickBtn.onclick = () => {
+            disconnectAllRemotes('Disconnected by host.');
+            showToast('Host Remote disconnected.', 'info');
+            render();
+          };
+        }
+
+        const copyRLinkBtn = document.getElementById('btn-rmodal-copy-link');
+        if (copyRLinkBtn) {
+          copyRLinkBtn.onclick = () => {
+            copyTextToClipboard(getRemoteJoinUrl(live.roomCode));
+          };
+        }
+      }
+
+      const autoOpenBtn = document.getElementById('btn-toggle-auto-open');
+<!-- ... existing code ... -->
+      } else if (state.view === 'player') {
+        appEl.innerHTML = renderPlayerView();
+        bindPlayerEvents();
+      } else if (state.view === 'remote_join') {
+        appEl.innerHTML = renderRemoteJoinView();
+        bindRemoteJoinEvents();
+      } else if (state.view === 'remote') {
+        appEl.innerHTML = renderRemoteView();
+        bindRemoteEvents();
+      } else if (state.view === 'editor') {
+<!-- ... existing code ... -->
+    window.onload = () => {
+      loadPersistedData();
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = (params.get('room') || '').trim().toUpperCase();
+      const modeParam = (params.get('mode') || '').trim().toLowerCase();
+      if (roomParam.length === 4) {
+        state.prefillRoomCode = roomParam;
+        state.view = modeParam === 'remote' ? 'remote_join' : 'join';
+      }
+      render();
+    };
+  </script>
+</body>
+</html>
