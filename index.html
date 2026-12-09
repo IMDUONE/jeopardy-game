@@ -1,4 +1,82 @@
-<!-- ... existing code ... -->
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jeopardy! Host Studio</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS 1.5.5 for zero-config WebRTC Phone Buzzers & Private Host Remote -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.5/peerjs.min.js"></script>
+  <!-- QRCode.js 1.0.0 for instant scannable QR codes -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- Google Fonts: Inter & Libre Baskerville -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Libre+Baskerville:wght@700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --jeopardy-blue: #060CE9;
+      --jeopardy-navy: #0a1142;
+      --jeopardy-gold: #FFD700;
+      --jeopardy-amber: #F5B800;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #020617;
+      color: #f8fafc;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .font-board {
+      font-family: 'Libre Baskerville', Georgia, serif;
+      letter-spacing: 0.02em;
+    }
+
+    .jeopardy-tile {
+      background: linear-gradient(160deg, #0b14f2 0%, #060CE9 55%, #04089e 100%);
+      box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.18), 0 4px 12px rgba(0, 0, 0, 0.5);
+      transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .jeopardy-tile:hover:not(.tile-played) {
+      transform: translateY(-2px) scale(1.015);
+      filter: brightness(1.12);
+      box-shadow: inset 0 2px 10px rgba(255, 215, 0, 0.3), 0 6px 18px rgba(6, 12, 233, 0.55);
+    }
+
+    .tile-played {
+      background: linear-gradient(160deg, #0a1142 0%, #070b2b 100%);
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.65);
+    }
+
+    .gold-text {
+      color: #FFD700;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+    }
+
+    .buzzer-btn {
+      transition: transform 0.08s ease, box-shadow 0.12s ease;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .buzzer-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 22px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    .pulse-live {
+      animation: pulseRing 1.5s infinite;
+    }
+
     #qr-code-box img, #qr-code-box canvas,
     #remote-qr-code-box img, #remote-qr-code-box canvas {
       margin: 0 auto;
@@ -6,12 +84,355 @@
     }
 
     ::-webkit-scrollbar { width: 8px; height: 8px; }
-<!-- ... existing code ... -->
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased selection:bg-amber-400 selection:text-slate-950">
+  <!-- Main App Container -->
+  <div id="app" class="min-h-screen flex flex-col"></div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+  <!-- Confetti Canvas (Winner Podium) -->
+  <canvas id="confetti-canvas" class="fixed inset-0 z-[90] pointer-events-none hidden"></canvas>
+
+  <script>
+    /*************************************************************************
+     * 1. CONSTANTS, STORAGE KEYS & UTILITIES
+     *************************************************************************/
+    const PEER_ROOM_PREFIX = 'jeopardy-room-';
+    const PEER_CONFIG = {
+      debug: 0,
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun2.l.google.com:19302' }
+        ]
+      }
+    };
+
+    const STORAGE_GAMES_KEY = 'jeopardy_host_games_v3';
+    const STORAGE_PLAYERS_KEY = 'jeopardy_host_players_v3';
+    const STORAGE_REMOTE_PW_KEY = 'jeopardy_host_remote_pw_v3';
+    const DEFAULT_KEYS = ['A', 'S', 'D', 'J', 'K', 'L'];
+
+    function uid() {
+      return 'id_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatMoney(val) {
+      const n = Number(val) || 0;
+      const abs = Math.abs(n).toLocaleString('en-US');
+      return n < 0 ? `-$${abs}` : `$${abs}`;
+    }
+
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 4; i++) {
+        code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return code;
+    }
+
+    function getJoinUrl(roomCode) {
+      const base = window.location.href.split('?')[0].split('#')[0];
+      return `${base}?room=${encodeURIComponent(roomCode)}`;
+    }
+
+    function getRemoteJoinUrl(roomCode) {
+      const base = window.location.href.split('?')[0].split('#')[0];
+      return `${base}?room=${encodeURIComponent(roomCode)}&mode=remote`;
+    }
+
+    function copyTextToClipboard(text, successMsg = 'Copied to clipboard!') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) {
+          showToast(successMsg, 'success');
+          return;
+        }
+      } catch (_) {}
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast(successMsg, 'success'))
+          .catch(() => showToast('Copy failed. Please copy manually.', 'warning'));
+      } else {
+        showToast('Copy failed. Please copy manually.', 'warning');
+      }
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const styles = {
+        success: 'bg-emerald-950/95 border-emerald-500 text-emerald-100',
+        error: 'bg-rose-950/95 border-rose-500 text-rose-100',
+        warning: 'bg-amber-950/95 border-amber-500 text-amber-100',
+        info: 'bg-slate-900/95 border-blue-500 text-slate-100'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border text-sm font-semibold shadow-2xl transition-all duration-200 ${styles[type] || styles.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 220);
+      }, 3200);
+    }
+
+    /*************************************************************************
+     * 2. SYNTHESIZED WEB AUDIO SOUND EFFECTS (NO EXTERNAL AUDIO URLS)
+     *************************************************************************/
+    const SoundFX = {
+      ctx: null,
+      muted: false,
+      ensureCtx() {
+        if (this.muted) return null;
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return null;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        return this.ctx;
+      },
+      tone(freq, dur, type = 'sine', vol = 0.14, delay = 0) {
+        const ctx = this.ensureCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(vol, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+      },
+      tileSelect() {
+        this.tone(523.25, 0.11, 'triangle', 0.12, 0);
+        this.tone(659.25, 0.14, 'triangle', 0.12, 0.06);
+      },
+      buzzIn() {
+        this.tone(880, 0.12, 'square', 0.11, 0);
+        this.tone(1174.66, 0.18, 'square', 0.11, 0.08);
+      },
+      correct() {
+        this.tone(523.25, 0.12, 'triangle', 0.15, 0);
+        this.tone(659.25, 0.12, 'triangle', 0.15, 0.09);
+        this.tone(783.99, 0.24, 'triangle', 0.16, 0.18);
+      },
+      wrong() {
+        this.tone(220, 0.18, 'sawtooth', 0.11, 0);
+        this.tone(165, 0.28, 'sawtooth', 0.12, 0.14);
+      },
+      dailyDouble() {
+        [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5].forEach((f, i) => {
+          this.tone(f, 0.13, 'triangle', 0.15, i * 0.085);
+        });
+      },
+      finalJeopardy() {
+        [392, 440, 523.25, 659.25, 783.99].forEach((f, i) => {
+          this.tone(f, 0.22, 'sine', 0.14, i * 0.14);
+        });
+      }
+    };
+
+    /*************************************************************************
+     * 3. SAMPLE 6x5 JEOPARDY GAME (2 DAILY DOUBLES + FINAL JEOPARDY)
+     *************************************************************************/
+    function createSampleGame() {
+      return {
+        id: 'sample_jeopardy_board',
+        title: 'Classic Trivia Night',
+        rowValues: [200, 400, 600, 800, 1000],
+        categories: [
+          {
+            name: 'WORLD CAPITALS',
+            clues: [
+              { clue: 'This city on the River Seine is known as the City of Light.', answer: 'What is Paris?', imageUrl: '', isDailyDouble: false },
+              { clue: 'Home to the Shibuya Crossing, this is the world’s most populous metropolitan area.', answer: 'What is Tokyo?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This planned city replaced Rio de Janeiro as Brazil’s capital in 1960.', answer: 'What is Brasília?', imageUrl: '', isDailyDouble: false },
+              { clue: 'The world’s northernmost capital of a sovereign state, located in Iceland.', answer: 'What is Reykjavik?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This Southeast Asian capital’s ceremonial name is the longest place name in the world.', answer: 'What is Bangkok?', imageUrl: '', isDailyDouble: false }
+            ]
+          },
+          {
+            name: 'SCIENCE & SPACE',
+            clues: [
+              { clue: 'This red planet is home to Olympus Mons, the largest volcano in our solar system.', answer: 'What is Mars?', imageUrl: '', isDailyDouble: false },
+              { clue: 'On the periodic table, this precious metal has the chemical symbol Au.', answer: 'What is Gold?', imageUrl: '', isDailyDouble: false },
+              { clue: 'Often called the powerhouse of the cell, it generates most of the cell’s ATP.', answer: 'What is the Mitochondria?', imageUrl: '', isDailyDouble: true },
+              { clue: 'This phenomenon bends light around massive cosmic objects, predicted by Einstein.', answer: 'What is Gravitational Lensing?', imageUrl: '', isDailyDouble: false },
+              { clue: 'Named after an Austrian physicist, this effect explains why a siren’s pitch drops as it passes you.', answer: 'What is the Doppler Effect?', imageUrl: '', isDailyDouble: false }
+            ]
+          },
+          {
+            name: 'POP CULTURE',
+            clues: [
+              { clue: 'This 2019 South Korean thriller became the first non-English film to win Best Picture at the Oscars.', answer: 'What is Parasite?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This Nintendo plumber first appeared as "Jumpman" in the 1981 arcade game Donkey Kong.', answer: 'Who is Mario?', imageUrl: '', isDailyDouble: false },
+              { clue: 'In 2023, this singer’s "Eras Tour" became the highest-grossing concert tour in history.', answer: 'Who is Taylor Swift?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This HBO fantasy series was based on George R. R. Martin’s "A Song of Ice and Fire."', answer: 'What is Game of Thrones?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This Studio Ghibli film follows a 10-year-old girl named Chihiro in a spirit world.', answer: 'What is Spirited Away?', imageUrl: '', isDailyDouble: false }
+            ]
+          },
+          {
+            name: 'FOOD & DRINK',
+            clues: [
+              { clue: 'This Italian dessert’s name literally translates to "pick me up."', answer: 'What is Tiramisu?', imageUrl: '', isDailyDouble: false },
+              { clue: 'Made from fermented napa cabbage and radishes, this is a staple side dish in Korean cuisine.', answer: 'What is Kimchi?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This spice, harvested from Crocus sativus flowers, is the most expensive in the world by weight.', answer: 'What is Saffron?', imageUrl: '', isDailyDouble: false },
+              { clue: 'Traditional guacamole’s primary ingredient is this creamy green fruit.', answer: 'What is Avocado?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This Japanese green tea powder is whisked with hot water during traditional tea ceremonies.', answer: 'What is Matcha?', imageUrl: '', isDailyDouble: true }
+            ]
+          },
+          {
+            name: 'TECH & GAMES',
+            clues: [
+              { clue: 'In computing, HTTP stands for this four-word protocol.', answer: 'What is HyperText Transfer Protocol?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This sandbox video game created by Markus "Notch" Persson is the best-selling game of all time.', answer: 'What is Minecraft?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This programming language, created in 10 days by Brendan Eich, powers interactive web pages.', answer: 'What is JavaScript?', imageUrl: '', isDailyDouble: false },
+              { clue: 'In chess, this is the only piece that can jump over other pieces.', answer: 'What is the Knight?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This British mathematician cracked the Enigma code and proposed a famous test for machine intelligence.', answer: 'Who is Alan Turing?', imageUrl: '', isDailyDouble: false }
+            ]
+          },
+          {
+            name: 'HISTORY',
+            clues: [
+              { clue: 'In 1969, this NASA mission landed the first humans on the Moon.', answer: 'What is Apollo 11?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This ancient Egyptian queen was the last active ruler of the Ptolemaic Kingdom.', answer: 'Who is Cleopatra?', imageUrl: '', isDailyDouble: false },
+              { clue: 'Built in the 15th century, this Incan citadel sits high in the Andes Mountains of Peru.', answer: 'What is Machu Picchu?', imageUrl: '', isDailyDouble: false },
+              { clue: 'In 1440, Johannes Gutenberg’s invention of this device revolutionized the spread of knowledge.', answer: 'What is the Printing Press?', imageUrl: '', isDailyDouble: false },
+              { clue: 'This 1215 English charter established that even the king was subject to the law.', answer: 'What is the Magna Carta?', imageUrl: '', isDailyDouble: false }
+            ]
+          }
+        ],
+        finalJeopardy: {
+          category: 'INVENTIONS',
+          clue: 'In 1989, while working at CERN, Tim Berners-Lee wrote a proposal for this global information system.',
+          answer: 'What is the World Wide Web?'
+        }
+      };
+    }
+
+    function createBlankGame() {
+      const categories = [];
+      for (let c = 0; c < 5; c++) {
+        const clues = [];
+        for (let r = 0; r < 5; r++) {
+          clues.push({ clue: '', answer: '', imageUrl: '', isDailyDouble: false });
+        }
+        categories.push({ name: `CATEGORY ${c + 1}`, clues });
+      }
+      return {
+        id: uid(),
+        title: 'My Custom Jeopardy',
+        rowValues: [200, 400, 600, 800, 1000],
+        categories,
+        finalJeopardy: {
+          category: 'FINAL CATEGORY',
+          clue: '',
+          answer: ''
+        }
+      };
+    }
+
+    /*************************************************************************
+     * 4. APPLICATION STATE & LOCALSTORAGE PERSISTENCE
+     *************************************************************************/
+    const state = {
+      view: 'lobby', // 'lobby' | 'join' | 'player' | 'remote_join' | 'remote' | 'editor' | 'game'
+      games: [createSampleGame()],
+      playersConfig: {
+        buzzersEnabled: true,
+        players: [
+          { id: 'p1', name: 'Player 1', key: 'A' },
+          { id: 'p2', name: 'Player 2', key: 'S' },
+          { id: 'p3', name: 'Player 3', key: 'D' }
+        ]
+      },
+      hostRemotePassword: '',
+      prefillRoomCode: '',
+      remoteAuthError: '',
+      showRemoteJoinPw: false,
+      editingGame: null,
+      editingCell: null, // { catIdx, rowIdx }
+      live: null,
+      playerSession: null, // { roomCode, playerId, playerName, connected, roomData }
+      remoteSession: null, // { roomCode, password, connected, tab, data }
+      confirmModal: null // { title, message, confirmLabel, onConfirm }
+    };
+
+    function loadPersistedData() {
+      try {
+        const savedGames = localStorage.getItem(STORAGE_GAMES_KEY);
+        if (savedGames) {
+          const parsed = JSON.parse(savedGames);
+          if (Array.isArray(parsed) && parsed.length > 0) state.games = parsed;
+        }
+      } catch (_) {}
+
+      try {
+        const savedPlayers = localStorage.getItem(STORAGE_PLAYERS_KEY);
+        if (savedPlayers) {
+          const parsed = JSON.parse(savedPlayers);
+          if (parsed && Array.isArray(parsed.players) && parsed.players.length >= 2) {
+            state.playersConfig = parsed;
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const savedPw = localStorage.getItem(STORAGE_REMOTE_PW_KEY);
+        if (typeof savedPw === 'string') state.hostRemotePassword = savedPw;
+      } catch (_) {}
+    }
+
+    function savePersistedData() {
+      try {
+        localStorage.setItem(STORAGE_GAMES_KEY, JSON.stringify(state.games));
+        localStorage.setItem(STORAGE_PLAYERS_KEY, JSON.stringify(state.playersConfig));
+        localStorage.setItem(STORAGE_REMOTE_PW_KEY, state.hostRemotePassword || '');
+      } catch (_) {}
+    }
+
+    /*************************************************************************
+     * 5. PEERJS WEBRTC NETWORKING (PHONE BUZZERS + PRIVATE HOST REMOTE)
+     *************************************************************************/
     const LiveNet = {
       hostPeer: null,
-      hostConns: new Map(), // peerId -> DataConnection (player buzzers)
-      remoteConns: new Map(), // peerId -> DataConnection (authenticated private host remotes)
-      hostStatus: 'offline', // 'offline' | 'connecting' | 'online' | 'error'
+      hostConns: new Map(),   // peerId -> DataConnection (friends' phone buzzers)
+      remoteConns: new Map(), // peerId -> DataConnection (authenticated host remotes)
+      peerToPlayer: new Map(), // peerId -> playerId
+      hostStatus: 'offline',  // 'offline' | 'connecting' | 'online' | 'error'
       playerPeer: null,
       playerConn: null,
       joinTimeout: null,
@@ -28,6 +449,7 @@
         LiveNet.hostConns.clear();
         LiveNet.remoteConns.forEach(c => { try { c.close(); } catch (_) {} });
         LiveNet.remoteConns.clear();
+        LiveNet.peerToPlayer.clear();
         if (LiveNet.hostPeer) {
           LiveNet.hostPeer.destroy();
           LiveNet.hostPeer = null;
@@ -36,33 +458,142 @@
       LiveNet.hostStatus = 'offline';
     }
 
+    function teardownPlayerNet() {
+      if (LiveNet.joinTimeout) {
+        clearTimeout(LiveNet.joinTimeout);
+        LiveNet.joinTimeout = null;
+      }
+      LiveNet.joinBusy = false;
+      try {
+        if (LiveNet.playerConn) {
+          LiveNet.playerConn.close();
+          LiveNet.playerConn = null;
+        }
+        if (LiveNet.playerPeer) {
+          LiveNet.playerPeer.destroy();
+          LiveNet.playerPeer = null;
+        }
+      } catch (_) {}
+    }
+
     function disconnectAllRemotes(reasonMsg = 'Host disconnected remote session.') {
       LiveNet.remoteConns.forEach((conn) => {
         try {
-          if (conn.open) {
-            conn.send({ type: 'remote_kicked', message: reasonMsg });
-          }
+          if (conn.open) conn.send({ type: 'remote_kicked', message: reasonMsg });
           conn.close();
         } catch (_) {}
       });
       LiveNet.remoteConns.clear();
     }
-<!-- ... existing code ... -->
-          conn.on('close', () => {
-            LiveNet.hostConns.delete(conn.peer);
-            if (LiveNet.remoteConns.delete(conn.peer)) {
-              render();
-            }
+
+    function startHostPeer(roomCode) {
+      teardownHostNet();
+      if (!isPeerJsAvailable()) {
+        LiveNet.hostStatus = 'error';
+        render();
+        return;
+      }
+
+      LiveNet.hostStatus = 'connecting';
+      const peerId = PEER_ROOM_PREFIX + roomCode.toUpperCase();
+
+      try {
+        const peer = new window.Peer(peerId, PEER_CONFIG);
+        LiveNet.hostPeer = peer;
+
+        peer.on('open', () => {
+          if (LiveNet.hostPeer !== peer) return;
+          LiveNet.hostStatus = 'online';
+          render();
+        });
+
+        peer.on('connection', (conn) => {
+          if (LiveNet.hostPeer !== peer) return;
+
+          conn.on('open', () => {
+            LiveNet.hostConns.set(conn.peer, conn);
           });
 
-          conn.on('error', () => {
+          conn.on('data', (msg) => {
+            if (!msg || typeof msg !== 'object') return;
+            handleHostIncomingMessage(conn, msg);
+          });
+
+          const onDrop = () => {
             LiveNet.hostConns.delete(conn.peer);
+            const pid = LiveNet.peerToPlayer.get(conn.peer);
+            if (pid && state.live) {
+              LiveNet.peerToPlayer.delete(conn.peer);
+              const stillConnected = Array.from(LiveNet.peerToPlayer.values()).includes(pid);
+              const pl = state.live.players.find(p => p.id === pid);
+              if (pl && !stillConnected) pl.phoneConnected = false;
+              render();
+            }
             if (LiveNet.remoteConns.delete(conn.peer)) {
               render();
             }
-          });
+          };
+
+          conn.on('close', onDrop);
+          conn.on('error', onDrop);
         });
-<!-- ... existing code ... -->
+
+        peer.on('error', () => {
+          if (LiveNet.hostPeer !== peer) return;
+          LiveNet.hostStatus = 'error';
+          render();
+        });
+      } catch (_) {
+        LiveNet.hostStatus = 'error';
+        render();
+      }
+    }
+
+    function handleHostIncomingMessage(conn, msg) {
+      const live = state.live;
+      if (!live) return;
+
+      if (msg.type === 'join_player') {
+        const rawName = String(msg.name || '').trim().slice(0, 22) || 'Player';
+        let player = live.players.find(p => p.name.toLowerCase() === rawName.toLowerCase());
+        if (!player) {
+          player = {
+            id: uid(),
+            name: rawName,
+            key: '',
+            score: 0,
+            phoneConnected: true
+          };
+          live.players.push(player);
+        } else {
+          player.phoneConnected = true;
+        }
+        LiveNet.peerToPlayer.set(conn.peer, player.id);
+        LiveNet.hostConns.set(conn.peer, conn);
+
+        try {
+          if (conn.open) {
+            conn.send({
+              type: 'joined',
+              playerId: player.id,
+              playerName: player.name,
+              room: buildRoomPayload()
+            });
+          }
+        } catch (_) {}
+
+        showToast(`📱 ${player.name} joined as a buzzer!`, 'success');
+        broadcastHostState();
+        render();
+      } else if (msg.type === 'buzz') {
+        const ac = live.activeClue;
+        if (!ac || ac.isDD || !ac.buzzersOpen || ac.buzzedPlayerId) return;
+        const pid = String(msg.playerId || LiveNet.peerToPlayer.get(conn.peer) || '');
+        const player = live.players.find(p => p.id === pid);
+        if (!player || ac.wrongPlayers.includes(player.id)) return;
+
+        ac.buzzedPlayerId = player.id;
+        ac.buzzedPlayerName = player.name;
         ac.buzzersOpen = false;
         SoundFX.buzzIn();
         broadcastHostState();
@@ -76,14 +607,14 @@
               conn.send({
                 type: 'remote_auth_error',
                 message: !expectedPw
-                  ? 'No Host Remote password is set yet on the host screen.'
+                  ? 'No Host Remote password is set yet on the host laptop.'
                   : 'Incorrect Host Remote password.'
               });
             }
           } catch (_) {}
           return;
         }
-        // Authenticated: move connection out of public player map into private remote map
+        // Move connection into authenticated private remote map
         LiveNet.hostConns.delete(conn.peer);
         LiveNet.remoteConns.set(conn.peer, conn);
         showToast('🔐 Private Host Remote connected!', 'success');
@@ -94,7 +625,6 @@
         } catch (_) {}
         render();
       } else if (msg.type === 'remote_cmd') {
-        // Strict check: only authenticated remote connections can execute host commands
         if (!LiveNet.remoteConns.has(conn.peer)) return;
         handleHostRemoteCommand(msg);
       }
@@ -131,7 +661,6 @@
         if (ac.buzzedPlayerId === pid) {
           ac.buzzedPlayerId = null;
           ac.buzzedPlayerName = '';
-          ac.buzzedAt = null;
           ac.buzzersOpen = true;
         }
         SoundFX.wrong();
@@ -154,9 +683,7 @@
         if (payload) {
           LiveNet.hostConns.forEach((conn) => {
             if (conn && conn.open) {
-              try {
-                conn.send({ type: 'state', room: payload });
-              } catch (_) {}
+              try { conn.send({ type: 'state', room: payload }); } catch (_) {}
             }
           });
         }
@@ -166,15 +693,96 @@
         if (remotePayload) {
           LiveNet.remoteConns.forEach((conn) => {
             if (conn && conn.open) {
-              try {
-                conn.send({ type: 'remote_state', remote: remotePayload });
-              } catch (_) {}
+              try { conn.send({ type: 'remote_state', remote: remotePayload }); } catch (_) {}
             }
           });
         }
       }
     }
-<!-- ... existing code ... -->
+
+    function connectPlayerToRoom(roomCode, playerName) {
+      if (!isPeerJsAvailable()) {
+        showToast('Network library did not load. Check your internet connection.', 'error');
+        return;
+      }
+      teardownPlayerNet();
+      LiveNet.joinBusy = true;
+      render();
+
+      const code = roomCode.toUpperCase();
+      const targetPeerId = PEER_ROOM_PREFIX + code;
+
+      try {
+        const peer = new window.Peer(undefined, PEER_CONFIG);
+        LiveNet.playerPeer = peer;
+
+        LiveNet.joinTimeout = setTimeout(() => {
+          if (LiveNet.joinBusy) {
+            teardownPlayerNet();
+            showToast(`Could not reach room "${code}". Make sure the host has started the game!`, 'error');
+            render();
+          }
+        }, 12000);
+
+        peer.on('open', () => {
+          if (LiveNet.playerPeer !== peer) return;
+          const conn = peer.connect(targetPeerId, { reliable: true });
+          LiveNet.playerConn = conn;
+
+          conn.on('open', () => {
+            if (LiveNet.playerConn !== conn) return;
+            conn.send({ type: 'join_player', name: playerName });
+          });
+
+          conn.on('data', (msg) => {
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'joined') {
+              if (LiveNet.joinTimeout) {
+                clearTimeout(LiveNet.joinTimeout);
+                LiveNet.joinTimeout = null;
+              }
+              LiveNet.joinBusy = false;
+              state.playerSession = {
+                roomCode: code,
+                playerId: msg.playerId,
+                playerName: msg.playerName,
+                connected: true,
+                roomData: msg.room
+              };
+              state.view = 'player';
+              showToast(`Connected to Room ${code}!`, 'success');
+              render();
+            } else if (msg.type === 'state' && state.playerSession) {
+              state.playerSession.roomData = msg.room;
+              state.playerSession.connected = true;
+              render();
+            }
+          });
+
+          const onDrop = () => {
+            if (state.playerSession) {
+              state.playerSession.connected = false;
+              render();
+            }
+          };
+          conn.on('close', onDrop);
+          conn.on('error', onDrop);
+        });
+
+        peer.on('error', (err) => {
+          if (LiveNet.playerPeer !== peer) return;
+          if (LiveNet.joinBusy) {
+            teardownPlayerNet();
+            const msg = err?.type === 'peer-unavailable'
+              ? `Room "${code}" not found. Double-check the Room Code!`
+              : 'Connection failed. Check Wi-Fi/internet and try again.';
+            showToast(msg, 'error');
+            render();
+          } else if (state.playerSession) {
+            state.playerSession.connected = false;
+            render();
+          }
+        });
       } catch (err) {
         teardownPlayerNet();
         showToast('Could not connect: ' + err.message, 'error');
@@ -184,16 +792,17 @@
 
     function connectRemoteToRoom(roomCode, password) {
       if (!isPeerJsAvailable()) {
-        showToast('Network library did not load. Check your internet connection.', 'error');
+        state.remoteAuthError = 'Network library did not load. Check your internet connection.';
+        render();
         return;
       }
-
       teardownPlayerNet();
       LiveNet.joinBusy = true;
       state.remoteAuthError = '';
       render();
 
-      const targetPeerId = PEER_ROOM_PREFIX + roomCode.toUpperCase();
+      const code = roomCode.toUpperCase();
+      const targetPeerId = PEER_ROOM_PREFIX + code;
 
       try {
         const peer = new window.Peer(undefined, PEER_CONFIG);
@@ -202,7 +811,7 @@
         LiveNet.joinTimeout = setTimeout(() => {
           if (LiveNet.joinBusy) {
             teardownPlayerNet();
-            state.remoteAuthError = `Could not reach room "${roomCode.toUpperCase()}". Make sure your host has started the game!`;
+            state.remoteAuthError = `Could not reach room "${code}". Make sure your host laptop has started the game!`;
             render();
           }
         }, 12000);
@@ -238,10 +847,10 @@
 
               if (!state.remoteSession) {
                 state.remoteSession = {
-                  roomCode: roomCode.toUpperCase(),
+                  roomCode: code,
                   password,
                   connected: true,
-                  tab: 'live', // 'live' | 'sheet'
+                  tab: 'live',
                   data: msg.remote
                 };
               } else {
@@ -251,7 +860,7 @@
 
               if (wasJoining || state.view === 'remote_join') {
                 state.view = 'remote';
-                showToast(`🔐 Host Remote unlocked for Room ${roomCode.toUpperCase()}!`, 'success');
+                showToast(`🔐 Host Remote unlocked for Room ${code}!`, 'success');
               }
               render();
             } else if (msg.type === 'remote_kicked') {
@@ -264,29 +873,23 @@
             }
           });
 
-          conn.on('close', () => {
+          const onDrop = () => {
             if (state.remoteSession) {
               state.remoteSession.connected = false;
               render();
             }
-          });
-
-          conn.on('error', () => {
-            if (state.remoteSession) {
-              state.remoteSession.connected = false;
-              render();
-            }
-          });
+          };
+          conn.on('close', onDrop);
+          conn.on('error', onDrop);
         });
 
         peer.on('error', (err) => {
           if (LiveNet.playerPeer !== peer) return;
-          const errType = err?.type || '';
           if (LiveNet.joinBusy) {
             teardownPlayerNet();
-            state.remoteAuthError = errType === 'peer-unavailable'
-              ? `Room "${roomCode.toUpperCase()}" not found. Double-check the Room Code!`
-              : 'Connection failed. Please check Wi-Fi/internet and try again.';
+            state.remoteAuthError = err?.type === 'peer-unavailable'
+              ? `Room "${code}" not found. Double-check the Room Code!`
+              : 'Connection failed. Check Wi-Fi/internet and try again.';
             render();
           } else if (state.remoteSession) {
             state.remoteSession.connected = false;
@@ -301,104 +904,41 @@
     }
 
     /*************************************************************************
-     * 2. SYNTHESIZED WEB AUDIO SOUND EFFECTS (NO EXTERNAL AUDIO URLS)
-<!-- ... existing code ... -->
-    const STORAGE_GAMES_KEY = 'jeopardy_host_games_v2';
-    const STORAGE_PLAYERS_KEY = 'jeopardy_host_players_v2';
-    const STORAGE_REMOTE_PW_KEY = 'jeopardy_host_remote_pw_v1';
-
-    function uid() {
-<!-- ... existing code ... -->
-    function getJoinUrl(roomCode) {
-      const base = window.location.href.split('?')[0].split('#')[0];
-      return `${base}?room=${encodeURIComponent(roomCode)}`;
-    }
-
-    function getRemoteJoinUrl(roomCode) {
-      const base = window.location.href.split('?')[0].split('#')[0];
-      return `${base}?room=${encodeURIComponent(roomCode)}&mode=remote`;
-    }
-
-    function showToast(message, type = 'info') {
-<!-- ... existing code ... -->
-    const state = {
-      view: 'lobby', // 'lobby' | 'join' | 'player' | 'remote_join' | 'remote' | 'editor' | 'game'
-      games: [createSampleGame()],
-      playersConfig: {
-        buzzersEnabled: true,
-        players: [
-          { id: 'p1', name: 'Player 1', key: 'A' },
-          { id: 'p2', name: 'Player 2', key: 'L' },
-          { id: 'p3', name: 'Player 3', key: 'G' }
-        ]
-      },
-      hostRemotePassword: '',
-      prefillRoomCode: '',
-      showHostHelpModal: false,
-      remoteAuthError: '',
-      showRemoteJoinPw: false,
-      editingGame: null,
-      editingCell: null, // { catIdx, rowIdx }
-      live: null,
-      playerSession: null, // { roomCode, playerId, playerName, connected, roomData }
-      remoteSession: null // { roomCode, password, connected, tab, data }
-    };
-
-    function loadPersistedData() {
-      try {
-        const savedGames = localStorage.getItem(STORAGE_GAMES_KEY);
-        if (savedGames) {
-          const parsed = JSON.parse(savedGames);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            state.games = parsed;
-          }
-        }
-      } catch (_) {}
-
-      try {
-        const savedPlayers = localStorage.getItem(STORAGE_PLAYERS_KEY);
-        if (savedPlayers) {
-          const parsed = JSON.parse(savedPlayers);
-          if (parsed && Array.isArray(parsed.players) && parsed.players.length >= 2) {
-            state.playersConfig = parsed;
-          }
-        }
-      } catch (_) {}
-
-      try {
-        const savedPw = localStorage.getItem(STORAGE_REMOTE_PW_KEY);
-        if (typeof savedPw === 'string') {
-          state.hostRemotePassword = savedPw;
-        }
-      } catch (_) {}
-    }
-
-    function savePersistedData() {
-      try {
-        localStorage.setItem(STORAGE_GAMES_KEY, JSON.stringify(state.games));
-        localStorage.setItem(STORAGE_PLAYERS_KEY, JSON.stringify(state.playersConfig));
-        localStorage.setItem(STORAGE_REMOTE_PW_KEY, state.hostRemotePassword || '');
-      } catch (_) {}
-    }
-
-    /*************************************************************************
-     * 5. LIVE ROOM PAYLOAD & GAME LIFECYCLE
+     * 6. PAYLOAD BUILDERS & LIVE GAME ENGINE
      *************************************************************************/
+    // Public payload sent ONLY to friends' phone buzzers — NEVER includes secret answers!
     function buildRoomPayload() {
-<!-- ... existing code ... -->
+      const live = state.live;
+      if (!live) return null;
+
+      let cluePayload = null;
+      if (live.activeClue) {
+        const ac = live.activeClue;
+        const ddPlayer = ac.isDD ? live.players.find(p => p.id === ac.ddPlayerId) : null;
+        cluePayload = {
+          catName: live.game.categories[ac.catIdx].name,
+          value: ac.value,
+          isDD: !!ac.isDD,
+          ddStage: ac.ddStage,
+          ddPlayerName: ddPlayer ? ddPlayer.name : '',
+          buzzersOpen: !!ac.buzzersOpen,
+          buzzedPlayerId: ac.buzzedPlayerId || null,
+          buzzedPlayerName: ac.buzzedPlayerName || '',
+          wrongPlayers: ac.wrongPlayers || []
+        };
+      }
+
       return {
         roomCode: live.roomCode,
         gameTitle: live.game.title,
-        status: live.finalStage === 'podium' ? 'podium' : (live.finalStage ? 'final' : 'playing'),
-        players: live.players,
-        currentTurnIdx: live.currentTurnIdx,
+        players: live.players.map(p => ({ id: p.id, name: p.name, score: p.score })),
         activeClue: cluePayload,
         finalStage: live.finalStage,
-        finalData: finalPayload,
-        updatedAt: Date.now()
+        finalCategory: live.game.finalJeopardy?.category || 'FINAL JEOPARDY'
       };
     }
 
+    // Private payload sent ONLY to password-authenticated Host Remotes
     function buildRemotePayload() {
       const live = state.live;
       if (!live) return null;
@@ -430,8 +970,7 @@
       return {
         roomCode: live.roomCode,
         gameTitle: live.game.title,
-        players: live.players,
-        currentTurnIdx: live.currentTurnIdx,
+        players: live.players.map(p => ({ id: p.id, name: p.name, score: p.score })),
         played: live.played,
         activeClue,
         finalStage: live.finalStage,
@@ -439,8 +978,7 @@
         board: {
           rowValues: live.game.rowValues,
           categories: live.game.categories
-        },
-        updatedAt: Date.now()
+        }
       };
     }
 
@@ -455,7 +993,7 @@
         name: (p.name || `Player ${idx + 1}`).trim(),
         key: (p.key || '').trim().toUpperCase().slice(0, 1),
         score: 0,
-        isRemote: false
+        phoneConnected: false
       }));
 
       state.live = {
@@ -468,11 +1006,9 @@
         showRemoteModal: false,
         showRemoteModalPw: false,
         remotePassword: state.hostRemotePassword || '',
-        currentTurnIdx: 0,
         played: {},
         history: [],
         activeClue: null,
-        adjustModalPlayerId: null,
         finalStage: null, // null | 'wager' | 'clue' | 'grade' | 'podium'
         finalData: null
       };
@@ -481,38 +1017,686 @@
       startHostPeer(roomCode);
       render();
     }
-<!-- ... existing code ... -->
-              <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-                <button id="btn-nav-join" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/20 transition">
-                  🔔 Join as Buzzer
-                </button>
-                <button id="btn-nav-remote" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/20 transition">
-                  🔐 Host Remote
-                </button>
-                <button id="btn-host-help" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-medium transition">
-                  🚀 GitHub Pages Guide
-                </button>
-<!-- ... existing code ... -->
-    function bindLobbyEvents() {
-      const goJoin = () => {
-        state.view = 'join';
-        render();
+
+    function openClueTile(catIdx, rowIdx) {
+      const live = state.live;
+      if (!live) return;
+      const key = `${catIdx}-${rowIdx}`;
+      if (live.played[key]) return;
+
+      const clueObj = live.game.categories[catIdx].clues[rowIdx];
+      const value = Number(live.game.rowValues[rowIdx]) || 200;
+      const isDD = !!clueObj.isDailyDouble;
+
+      live.activeClue = {
+        catIdx,
+        rowIdx,
+        value,
+        data: clueObj,
+        isDD,
+        ddStage: isDD ? 'wager' : 'clue',
+        ddPlayerId: live.players[0]?.id || '',
+        ddWager: value,
+        buzzersOpen: isDD ? false : !!live.autoOpenBuzzers,
+        buzzedPlayerId: null,
+        buzzedPlayerName: '',
+        wrongPlayers: [],
+        answerRevealed: false
       };
+
+      if (isDD) SoundFX.dailyDouble();
+      else SoundFX.tileSelect();
+
+      broadcastHostState();
+      render();
+    }
+
+    function closeClueModal(markPlayed = true) {
+      const live = state.live;
+      if (!live || !live.activeClue) return;
+      if (markPlayed) {
+        const key = `${live.activeClue.catIdx}-${live.activeClue.rowIdx}`;
+        live.played[key] = true;
+      }
+      live.activeClue = null;
+      broadcastHostState();
+      render();
+    }
+
+    function applyScoreDelta(playerId, delta, reason = '') {
+      const live = state.live;
+      if (!live) return;
+      const player = live.players.find(p => p.id === playerId);
+      if (!player) return;
+
+      const prevScore = player.score;
+      player.score += delta;
+      live.history.push({ playerId, prevScore, delta, reason });
+      if (live.history.length > 50) live.history.shift();
+      broadcastHostState();
+      render();
+    }
+
+    function undoLastScore() {
+      const live = state.live;
+      if (!live || live.history.length === 0) {
+        showToast('Nothing to undo.', 'info');
+        return;
+      }
+      const last = live.history.pop();
+      const player = live.players.find(p => p.id === last.playerId);
+      if (player) {
+        player.score = last.prevScore;
+        showToast(`Undid ${last.reason || 'score change'} for ${player.name}`, 'info');
+      }
+      broadcastHostState();
+      render();
+    }
+
+    function startFinalJeopardy() {
+      const live = state.live;
+      if (!live) return;
+      live.activeClue = null;
+      const wagers = {};
+      const grades = {};
+      live.players.forEach(p => {
+        wagers[p.id] = Math.max(0, p.score);
+        grades[p.id] = null; // true | false | null
+      });
+      live.finalStage = 'wager';
+      live.finalData = { wagers, grades, answerRevealed: false };
+      SoundFX.finalJeopardy();
+      broadcastHostState();
+      render();
+    }
+
+    /*************************************************************************
+     * 7. CONFETTI ANIMATION FOR WINNER PODIUM
+     *************************************************************************/
+    let confettiAnimId = null;
+    function startConfetti() {
+      const canvas = document.getElementById('confetti-canvas');
+      if (!canvas) return;
+      canvas.classList.remove('hidden');
+      const ctx = canvas.getContext('2d');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+
+      const colors = ['#FFD700', '#38bdf8', '#34d399', '#fb7185', '#a78bfa', '#ffffff'];
+      const pieces = Array.from({ length: 120 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height - canvas.height,
+        w: Math.random() * 10 + 6,
+        h: Math.random() * 6 + 4,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        vy: Math.random() * 3 + 2,
+        vx: (Math.random() - 0.5) * 2,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.15
+      }));
+
+      function frame() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        pieces.forEach(p => {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.rot += p.vrot;
+          if (p.y > canvas.height + 20) {
+            p.y = -20;
+            p.x = Math.random() * canvas.width;
+          }
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        });
+        confettiAnimId = requestAnimationFrame(frame);
+      }
+      stopConfetti();
+      canvas.classList.remove('hidden');
+      frame();
+    }
+
+    function stopConfetti() {
+      if (confettiAnimId) {
+        cancelAnimationFrame(confettiAnimId);
+        confettiAnimId = null;
+      }
+      const canvas = document.getElementById('confetti-canvas');
+      if (canvas) canvas.classList.add('hidden');
+    }
+
+    /*************************************************************************
+     * 8. VIEW 1: HOME / LOBBY
+     *************************************************************************/
+    function renderLobbyView() {
+      return `
+        <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-900 border border-amber-400/70 flex items-center justify-center font-board text-xl gold-text shadow-lg">
+                J!
+              </div>
+              <div>
+                <h1 class="font-board text-xl sm:text-2xl gold-text leading-tight">JEOPARDY! HOST STUDIO</h1>
+                <p class="text-xs text-slate-400">Custom Boards • Phone Buzzers • Private Host Remote • Zero Timers</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-nav-join" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/20 transition">
+                🔔 Join as Buzzer
+              </button>
+              <button id="btn-nav-remote" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/20 transition">
+                🔐 Join as Host Remote
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8 flex-1">
+          <!-- Phone Join Quick Cards -->
+          <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="rounded-2xl bg-gradient-to-br from-emerald-950/90 to-slate-900 border border-emerald-500/40 p-5 flex items-center justify-between gap-4 shadow-xl">
+              <div class="space-y-1">
+                <div class="text-xs font-bold uppercase tracking-wider text-emerald-400">For Friends on Phones</div>
+                <h2 class="text-lg font-extrabold text-white">🔔 Join as Buzzer</h2>
+                <p class="text-xs text-slate-300">Enter the 4-letter Room Code to turn your phone into a live buzzer.</p>
+              </div>
+              <button id="btn-card-join" class="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shrink-0 shadow transition">
+                Join →
+              </button>
+            </div>
+
+            <div class="rounded-2xl bg-gradient-to-br from-indigo-950/90 to-slate-900 border border-indigo-500/40 p-5 flex items-center justify-between gap-4 shadow-xl">
+              <div class="space-y-1">
+                <div class="text-xs font-bold uppercase tracking-wider text-indigo-300">For the Host’s Phone</div>
+                <h2 class="text-lg font-extrabold text-white">🔐 Join as Host Remote</h2>
+                <p class="text-xs text-slate-300">Password-protected screen to view secret answers &amp; control buzzers.</p>
+              </div>
+              <button id="btn-card-remote" class="px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-sm shrink-0 shadow transition">
+                Unlock →
+              </button>
+            </div>
+          </section>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Left 2/3: Saved Game Boards -->
+            <section class="lg:col-span-2 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-lg font-extrabold text-white">Your Game Boards</h2>
+                <div class="flex flex-wrap items-center gap-2">
+                  <label class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer transition">
+                    📥 Import JSON
+                    <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
+                  </label>
+                  <button id="btn-new-game" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm shadow transition">
+                    + Create New Game
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                ${state.games.map(g => {
+                  const totalClues = g.categories.reduce((acc, c) => acc + c.clues.length, 0);
+                  const ddCount = g.categories.reduce((acc, c) => acc + c.clues.filter(cl => cl.isDailyDouble).length, 0);
+                  return `
+                    <div class="rounded-2xl bg-slate-900 border border-slate-800 hover:border-blue-500/60 p-5 flex flex-col justify-between gap-4 shadow-xl transition">
+                      <div class="space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                          <h3 class="font-board text-lg text-amber-400 leading-snug">${escapeHtml(g.title)}</h3>
+                          <span class="px-2 py-0.5 rounded-lg bg-blue-950 border border-blue-700/60 text-[11px] font-bold text-blue-200 shrink-0">
+                            ${g.categories.length}×${g.rowValues.length}
+                          </span>
+                        </div>
+                        <p class="text-xs text-slate-400">
+                          ${totalClues} clues • ${ddCount} Daily Double${ddCount === 1 ? '' : 's'} • Final Jeopardy included
+                        </p>
+                        <div class="flex flex-wrap gap-1 pt-1">
+                          ${g.categories.slice(0, 4).map(c => `
+                            <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] font-semibold text-slate-300 truncate max-w-[130px]">
+                              ${escapeHtml(c.name)}
+                            </span>
+                          `).join('')}
+                          ${g.categories.length > 4 ? `<span class="text-[10px] text-slate-500 self-center">+${g.categories.length - 4} more</span>` : ''}
+                        </div>
+                      </div>
+
+                      <div class="space-y-2 pt-2 border-t border-slate-800/80">
+                        <button data-host-game="${escapeHtml(g.id)}" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-sm shadow transition">
+                          ▶ Host Live
+                        </button>
+                        <div class="grid grid-cols-4 gap-1.5">
+                          <button data-edit-game="${escapeHtml(g.id)}" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Edit</button>
+                          <button data-dup-game="${escapeHtml(g.id)}" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Copy</button>
+                          <button data-exp-game="${escapeHtml(g.id)}" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Export</button>
+                          <button data-del-game="${escapeHtml(g.id)}" class="py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-200 text-xs font-semibold transition">Delete</button>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+
+            <!-- Right 1/3: Players / Teams Setup -->
+            <section class="space-y-4">
+              <div class="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-4 shadow-xl">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h2 class="text-base font-extrabold text-white">Players / Teams Setup</h2>
+                    <p class="text-xs text-slate-400">2–6 local players (friends can also join via phone).</p>
+                  </div>
+                  <button id="btn-add-player" ${state.playersConfig.players.length >= 6 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-bold transition">
+                    + Add
+                  </button>
+                </div>
+
+                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-300 cursor-pointer">
+                  <span>Enable Keyboard Buzzers</span>
+                  <input id="chk-kb-buzzers" type="checkbox" ${state.playersConfig.buzzersEnabled ? 'checked' : ''} class="w-4 h-4 accent-amber-400" />
+                </label>
+
+                <div class="space-y-2.5">
+                  ${state.playersConfig.players.map((p, idx) => `
+                    <div class="flex items-center gap-2">
+                      <input
+                        data-player-name="${idx}"
+                        type="text"
+                        maxlength="22"
+                        value="${escapeHtml(p.name)}"
+                        placeholder="Player ${idx + 1}"
+                        class="flex-1 bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-3 py-2 text-sm font-semibold text-white outline-none"
+                      />
+                      <input
+                        data-player-key="${idx}"
+                        type="text"
+                        maxlength="1"
+                        title="Keyboard Buzzer Key"
+                        value="${escapeHtml(p.key || '')}"
+                        placeholder="Key"
+                        class="w-12 bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-2 py-2 text-center font-mono text-sm font-extrabold uppercase text-amber-400 outline-none"
+                      />
+                      <button
+                        data-remove-player="${idx}"
+                        ${state.playersConfig.players.length <= 2 ? 'disabled' : ''}
+                        class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-rose-900/80 disabled:opacity-30 text-slate-300 text-xs font-bold transition"
+                        title="Remove Player"
+                      >✕</button>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+      `;
+    }
+
+    function bindLobbyEvents() {
+      const goJoin = () => { state.view = 'join'; render(); };
+      const goRemote = () => { state.remoteAuthError = ''; state.view = 'remote_join'; render(); };
+
       document.getElementById('btn-nav-join').onclick = goJoin;
-      document.getElementById('btn-hero-join').onclick = goJoin;
-      document.getElementById('btn-nav-remote').onclick = () => {
-        state.remoteAuthError = '';
-        state.view = 'remote_join';
+      document.getElementById('btn-card-join').onclick = goJoin;
+      document.getElementById('btn-nav-remote').onclick = goRemote;
+      document.getElementById('btn-card-remote').onclick = goRemote;
+
+      document.getElementById('btn-new-game').onclick = () => {
+        state.editingGame = createBlankGame();
+        state.editingCell = null;
+        state.view = 'editor';
         render();
       };
 
-      document.getElementById('btn-host-help').onclick = () => {
-<!-- ... existing code ... -->
+      document.getElementById('input-import-json').onchange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            if (!parsed || !Array.isArray(parsed.categories) || !Array.isArray(parsed.rowValues)) {
+              throw new Error('Invalid Jeopardy JSON format.');
+            }
+            parsed.id = uid();
+            state.games.unshift(parsed);
+            savePersistedData();
+            showToast(`Imported "${parsed.title || 'Game'}"!`, 'success');
+            render();
+          } catch (err) {
+            showToast('Import failed: ' + err.message, 'error');
+          }
+        };
+        reader.readAsText(file);
+      };
+
+      document.querySelectorAll('[data-host-game]').forEach(btn => {
+        btn.onclick = () => {
+          const g = state.games.find(x => x.id === btn.dataset.hostGame);
+          if (g) startLiveGame(g);
+        };
+      });
+
+      document.querySelectorAll('[data-edit-game]').forEach(btn => {
+        btn.onclick = () => {
+          const g = state.games.find(x => x.id === btn.dataset.editGame);
+          if (g) {
+            state.editingGame = JSON.parse(JSON.stringify(g));
+            state.editingCell = null;
+            state.view = 'editor';
+            render();
+          }
+        };
+      });
+
+      document.querySelectorAll('[data-dup-game]').forEach(btn => {
+        btn.onclick = () => {
+          const g = state.games.find(x => x.id === btn.dataset.dupGame);
+          if (g) {
+            const copy = JSON.parse(JSON.stringify(g));
+            copy.id = uid();
+            copy.title = `${g.title} (Copy)`;
+            state.games.unshift(copy);
+            savePersistedData();
+            showToast('Game duplicated!', 'success');
+            render();
+          }
+        };
+      });
+
+      document.querySelectorAll('[data-exp-game]').forEach(btn => {
+        btn.onclick = () => {
+          const g = state.games.find(x => x.id === btn.dataset.expGame);
+          if (!g) return;
+          const blob = new Blob([JSON.stringify(g, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(g.title || 'jeopardy').toLowerCase().replace(/[^a-z0-9]+/g, '_')}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast('Exported JSON file!', 'success');
+        };
+      });
+
+      document.querySelectorAll('[data-del-game]').forEach(btn => {
+        btn.onclick = () => {
+          if (state.games.length <= 1) {
+            showToast('You must keep at least one game board.', 'warning');
+            return;
+          }
+          const g = state.games.find(x => x.id === btn.dataset.delGame);
+          if (!g) return;
+          state.confirmModal = {
+            title: 'Delete Game Board?',
+            message: `Are you sure you want to delete "${g.title}"? This cannot be undone.`,
+            confirmLabel: 'Delete',
+            onConfirm: () => {
+              state.games = state.games.filter(x => x.id !== g.id);
+              savePersistedData();
+              showToast('Game deleted.', 'info');
+            }
+          };
+          render();
+        };
+      });
+
+      document.getElementById('chk-kb-buzzers').onchange = (e) => {
+        state.playersConfig.buzzersEnabled = e.target.checked;
+        savePersistedData();
+      };
+
+      document.getElementById('btn-add-player').onclick = () => {
+        if (state.playersConfig.players.length >= 6) return;
+        const idx = state.playersConfig.players.length;
+        state.playersConfig.players.push({
+          id: uid(),
+          name: `Player ${idx + 1}`,
+          key: DEFAULT_KEYS[idx] || ''
+        });
+        savePersistedData();
+        render();
+      };
+
+      document.querySelectorAll('[data-player-name]').forEach(inp => {
+        inp.oninput = () => {
+          const i = Number(inp.dataset.playerName);
+          state.playersConfig.players[i].name = inp.value;
+          savePersistedData();
+        };
+      });
+
+      document.querySelectorAll('[data-player-key]').forEach(inp => {
+        inp.oninput = () => {
+          const i = Number(inp.dataset.playerKey);
+          const ch = inp.value.trim().toUpperCase().slice(0, 1);
+          inp.value = ch;
+          state.playersConfig.players[i].key = ch;
+          savePersistedData();
+        };
+      });
+
+      document.querySelectorAll('[data-remove-player]').forEach(btn => {
+        btn.onclick = () => {
+          if (state.playersConfig.players.length <= 2) return;
+          const i = Number(btn.dataset.removePlayer);
+          state.playersConfig.players.splice(i, 1);
+          savePersistedData();
+          render();
+        };
+      });
+    }
+
     /*************************************************************************
-     * 10B. VIEW 3B & 3C: PRIVATE HOST REMOTE (PASSWORD-PROTECTED)
+     * 9. VIEW 2 & 3: FRIENDS PHONE BUZZER (JOIN & LIVE BUZZER)
+     *************************************************************************/
+    function renderJoinView() {
+      return `
+        <div class="min-h-screen flex flex-col bg-slate-950 p-4">
+          <div class="max-w-md w-full mx-auto my-auto bg-slate-900 border-2 border-emerald-500/60 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+            <div class="flex items-center justify-between">
+              <button id="btn-join-back" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">
+                ← Back
+              </button>
+              <span class="font-board text-emerald-400 text-sm tracking-wider">PHONE BUZZER</span>
+            </div>
+
+            <div class="text-center space-y-1">
+              <div class="text-4xl mb-2">🔔</div>
+              <h2 class="font-board text-3xl text-white">JOIN AS BUZZER</h2>
+              <p class="text-xs text-slate-400">Enter the Room Code from the host screen and your name.</p>
+            </div>
+
+            <div class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Room Code</label>
+                <input
+                  id="input-join-code"
+                  type="text"
+                  maxlength="4"
+                  value="${escapeHtml(state.prefillRoomCode || '')}"
+                  placeholder="e.g. JEP4"
+                  class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl px-4 py-3 text-center font-board text-3xl uppercase tracking-[0.25em] text-amber-400 outline-none"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Your Name</label>
+                <input
+                  id="input-join-name"
+                  type="text"
+                  maxlength="22"
+                  placeholder="Enter your name..."
+                  class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl px-4 py-3 text-base font-bold text-white outline-none"
+                />
+              </div>
+
+              <button id="btn-join-submit" ${LiveNet.joinBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-extrabold text-base shadow-lg transition">
+                ${LiveNet.joinBusy ? 'Connecting to Room...' : '🔔 Join Buzzer →'}
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function bindJoinEvents() {
+      document.getElementById('btn-join-back').onclick = () => {
+        teardownPlayerNet();
+        state.view = 'lobby';
+        render();
+      };
+
+      const doJoin = () => {
+        if (LiveNet.joinBusy) return;
+        const code = document.getElementById('input-join-code').value.trim().toUpperCase();
+        const name = document.getElementById('input-join-name').value.trim();
+        if (code.length !== 4) {
+          showToast('Please enter a 4-character Room Code.', 'warning');
+          return;
+        }
+        if (!name) {
+          showToast('Please enter your name.', 'warning');
+          return;
+        }
+        state.prefillRoomCode = code;
+        connectPlayerToRoom(code, name);
+      };
+
+      document.getElementById('btn-join-submit').onclick = doJoin;
+      document.getElementById('input-join-name').onkeydown = (e) => {
+        if (e.key === 'Enter') doJoin();
+      };
+    }
+
+    function renderPlayerView() {
+      const ps = state.playerSession;
+      if (!ps) return '';
+      const rd = ps.roomData || {};
+      const ac = rd.activeClue;
+      const me = (rd.players || []).find(p => p.id === ps.playerId);
+      const myScore = me ? me.score : 0;
+
+      let stateLabel = 'LOCKED — WAIT FOR HOST';
+      let subLabel = 'Host will unlock buzzers when ready.';
+      let btnClasses = 'bg-slate-800 border-slate-700 text-slate-400 cursor-not-allowed';
+      let canBuzz = false;
+
+      if (!ps.connected) {
+        stateLabel = 'DISCONNECTED';
+        subLabel = 'Connection to host was lost.';
+        btnClasses = 'bg-rose-950 border-rose-600 text-rose-300';
+      } else if (rd.finalStage) {
+        stateLabel = '🏆 FINAL JEOPARDY';
+        subLabel = `Category: ${rd.finalCategory || 'Final Jeopardy'}`;
+        btnClasses = 'bg-amber-950/80 border-amber-400 text-amber-200 cursor-not-allowed';
+      } else if (ac) {
+        if (ac.isDD) {
+          stateLabel = '✨ DAILY DOUBLE';
+          subLabel = ac.ddPlayerName ? `Selected: ${ac.ddPlayerName}` : 'Daily Double in progress!';
+          btnClasses = 'bg-amber-950/80 border-amber-400 text-amber-200 cursor-not-allowed';
+        } else if (ac.buzzedPlayerId === ps.playerId) {
+          stateLabel = '🎉 YOU BUZZED IN!';
+          subLabel = 'Give your answer out loud now!';
+          btnClasses = 'bg-amber-400 border-amber-200 text-slate-950 shadow-2xl shadow-amber-400/40';
+        } else if (ac.buzzedPlayerId) {
+          stateLabel = `${ac.buzzedPlayerName.toUpperCase()} BUZZED IN`;
+          subLabel = 'Wait to see if buzzers reopen.';
+          btnClasses = 'bg-blue-950 border-blue-500 text-blue-200 cursor-not-allowed';
+        } else if ((ac.wrongPlayers || []).includes(ps.playerId)) {
+          stateLabel = 'LOCKED OUT';
+          subLabel = 'You already guessed on this clue.';
+          btnClasses = 'bg-rose-950/80 border-rose-600 text-rose-300 cursor-not-allowed';
+        } else if (ac.buzzersOpen) {
+          stateLabel = '🔔 BUZZ IN!';
+          subLabel = `${ac.catName} • ${formatMoney(ac.value)}`;
+          btnClasses = 'bg-emerald-500 hover:bg-emerald-400 border-emerald-200 text-slate-950 pulse-live shadow-2xl shadow-emerald-500/40 cursor-pointer';
+          canBuzz = true;
+        } else {
+          stateLabel = 'LOCKED — WAIT FOR HOST';
+          subLabel = `${ac.catName} • ${formatMoney(ac.value)}`;
+          btnClasses = 'bg-slate-800 border-slate-700 text-slate-300 cursor-not-allowed';
+        }
+      }
+
+      return `
+        <div class="min-h-screen flex flex-col bg-slate-950">
+          <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full ${ps.connected ? 'bg-emerald-400' : 'bg-rose-500'} shrink-0"></span>
+              <span class="px-2 py-0.5 rounded bg-slate-800 font-board text-amber-400 text-xs tracking-widest">${escapeHtml(ps.roomCode)}</span>
+              <span class="font-bold text-sm text-white truncate">${escapeHtml(ps.playerName)}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="font-board text-lg ${myScore < 0 ? 'text-rose-400' : 'text-amber-400'}">${formatMoney(myScore)}</span>
+              <button id="btn-player-leave" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-900/70 text-slate-300 text-xs font-semibold">Leave</button>
+            </div>
+          </header>
+
+          <main class="flex-1 flex flex-col items-center justify-center p-5">
+            ${!ps.connected ? `
+              <div class="max-w-sm w-full bg-slate-900 border-2 border-rose-500 rounded-3xl p-6 text-center space-y-4">
+                <div class="text-4xl">📡</div>
+                <h2 class="font-board text-2xl text-rose-400">DISCONNECTED</h2>
+                <p class="text-xs text-slate-300">Lost connection to Room ${escapeHtml(ps.roomCode)}.</p>
+                <button id="btn-player-reconnect" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm">
+                  🔄 Reconnect
+                </button>
+              </div>
+            ` : `
+              <button
+                id="btn-big-buzz"
+                ${canBuzz ? '' : 'disabled'}
+                class="buzzer-btn w-full max-w-md aspect-square max-h-[65vh] rounded-full border-8 flex flex-col items-center justify-center text-center p-8 ${btnClasses}"
+              >
+                <span class="font-board text-3xl sm:text-4xl font-extrabold leading-tight">${escapeHtml(stateLabel)}</span>
+                <span class="mt-3 text-sm sm:text-base font-semibold opacity-90">${escapeHtml(subLabel)}</span>
+              </button>
+            `}
+          </main>
+        </div>
+      `;
+    }
+
+    function bindPlayerEvents() {
+      const ps = state.playerSession;
+      if (!ps) return;
+
+      document.getElementById('btn-player-leave').onclick = () => {
+        teardownPlayerNet();
+        state.playerSession = null;
+        state.view = 'lobby';
+        render();
+      };
+
+      const reconn = document.getElementById('btn-player-reconnect');
+      if (reconn) {
+        reconn.onclick = () => connectPlayerToRoom(ps.roomCode, ps.playerName);
+      }
+
+      const buzzBtn = document.getElementById('btn-big-buzz');
+      if (buzzBtn) {
+        buzzBtn.onclick = () => {
+          if (buzzBtn.disabled) return;
+          if (navigator.vibrate) {
+            try { navigator.vibrate(60); } catch (_) {}
+          }
+          if (LiveNet.playerConn && LiveNet.playerConn.open) {
+            LiveNet.playerConn.send({ type: 'buzz', playerId: ps.playerId });
+          }
+        };
+      }
+    }
+
+    /*************************************************************************
+     * 10. VIEW 4 & 5: PRIVATE HOST REMOTE (PASSWORD-PROTECTED)
      *************************************************************************/
     function renderRemoteJoinView() {
-      const peerOk = isPeerJsAvailable();
       return `
         <div class="min-h-screen flex flex-col bg-slate-950 p-4">
           <div class="max-w-md w-full mx-auto my-auto bg-slate-900 border-2 border-indigo-500/70 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
@@ -520,15 +1704,12 @@
               <button id="btn-rjoin-back" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">
                 ← Back
               </button>
-              <span class="font-board text-indigo-300 text-lg tracking-wider flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full ${peerOk ? 'bg-emerald-400' : 'bg-rose-500'}"></span>
-                PRIVATE HOST REMOTE
-              </span>
+              <span class="font-board text-indigo-300 text-sm tracking-wider">PRIVATE HOST REMOTE</span>
             </div>
 
             <div class="text-center space-y-1">
               <div class="text-4xl mb-2">🔐</div>
-              <h2 class="font-board text-3xl text-white tracking-wide">HOST REMOTE LOGIN</h2>
+              <h2 class="font-board text-3xl text-white">HOST REMOTE LOGIN</h2>
               <p class="text-xs text-slate-400">View secret answers &amp; control buzzers privately from your phone.</p>
             </div>
 
@@ -566,7 +1747,7 @@
                 </div>
               </div>
 
-              <button id="btn-rjoin-submit" ${LiveNet.joinBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-extrabold text-base shadow-lg shadow-indigo-600/25 transition">
+              <button id="btn-rjoin-submit" ${LiveNet.joinBusy ? 'disabled' : ''} class="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-extrabold text-base shadow-lg transition">
                 ${LiveNet.joinBusy ? 'Verifying Password...' : '🔐 Unlock Host Remote →'}
               </button>
             </div>
@@ -597,7 +1778,6 @@
         if (LiveNet.joinBusy) return;
         const code = document.getElementById('input-rjoin-code').value.trim().toUpperCase();
         const pw = document.getElementById('input-rjoin-pw').value;
-
         if (code.length !== 4) {
           state.remoteAuthError = 'Please enter a 4-character Room Code.';
           render();
@@ -631,9 +1811,9 @@
         bodyHtml = `
           <div class="max-w-md w-full mx-auto my-auto bg-slate-900 border-2 border-rose-500 rounded-3xl p-8 text-center space-y-4 shadow-2xl">
             <div class="text-5xl">📡</div>
-            <h2 class="font-board text-3xl text-rose-400 uppercase">DISCONNECTED</h2>
+            <h2 class="font-board text-3xl text-rose-400">DISCONNECTED</h2>
             <p class="text-sm text-slate-300">Lost connection to Host Room <strong>${escapeHtml(rs.roomCode)}</strong>.</p>
-            <button id="btn-remote-reconnect" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-base transition">
+            <button id="btn-remote-reconnect" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-base">
               🔄 Reconnect Host Remote
             </button>
           </div>
@@ -645,10 +1825,10 @@
 
         bodyHtml = `
           <div class="max-w-2xl w-full mx-auto space-y-4 pb-8">
-            <div class="text-xs text-slate-400 text-center">Private Answer Sheet — Only visible on your unlocked Host Remote</div>
+            <div class="text-xs text-slate-400 text-center">Private Answer Sheet — Visible only on your unlocked Host Remote</div>
             ${board.categories.map((cat, cIdx) => `
               <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
-                <div class="px-4 py-2.5 bg-blue-950/90 border-b border-blue-800/60 font-board text-lg text-amber-400 uppercase tracking-wide">
+                <div class="px-4 py-2.5 bg-blue-950/90 border-b border-blue-800/60 font-board text-lg text-amber-400 uppercase">
                   ${escapeHtml(cat.name)}
                 </div>
                 <div class="divide-y divide-slate-800/80">
@@ -685,7 +1865,6 @@
           </div>
         `;
       } else {
-        // LIVE CLUE & CONTROLS TAB
         if (d.finalStage) {
           const fj = d.finalJeopardy || {};
           bodyHtml = `
@@ -698,18 +1877,9 @@
                 <h3 class="font-board text-2xl text-white uppercase">${escapeHtml(fj.category || 'FINAL CATEGORY')}</h3>
                 <p class="text-sm text-slate-200 leading-relaxed">${escapeHtml(fj.clue || '(No clue entered)')}</p>
                 <div class="p-4 rounded-2xl bg-emerald-950 border-2 border-emerald-400 shadow-lg">
-                  <div class="text-[11px] font-extrabold uppercase tracking-widest text-emerald-300 mb-1">SECRET ANSWER</div>
+                  <div class="text-[11px] font-extrabold uppercase tracking-widest text-emerald-300 mb-1">🔐 SECRET ANSWER</div>
                   <div class="text-xl font-extrabold text-white">${escapeHtml(fj.answer || '(No answer entered)')}</div>
                 </div>
-              </div>
-              <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
-                <div class="text-xs font-bold uppercase text-slate-400">Current Scores</div>
-                ${(d.players || []).map(p => `
-                  <div class="flex items-center justify-between py-1.5 border-b border-slate-800/70 last:border-0">
-                    <span class="font-bold text-sm text-white">${escapeHtml(p.name)}</span>
-                    <span class="font-board text-lg ${p.score < 0 ? 'text-rose-400' : 'text-amber-400'}">${formatMoney(p.score)}</span>
-                  </div>
-                `).join('')}
               </div>
             </div>
           `;
@@ -717,7 +1887,6 @@
           const displayVal = ac.isDD ? ac.ddWager : ac.value;
           bodyHtml = `
             <div class="max-w-xl w-full mx-auto space-y-4 pb-6">
-              <!-- Active Clue Card -->
               <div class="bg-slate-900 border border-blue-500/40 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xl">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="font-board text-lg text-blue-300 uppercase">${escapeHtml(ac.catName)}</span>
@@ -742,7 +1911,6 @@
                 </div>
               </div>
 
-              <!-- Live Buzzer Banner & Remote Controls -->
               ${ac.isDD ? `
                 <div class="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3">
                   <div class="text-center">
@@ -754,9 +1922,7 @@
                       <button data-rcmd="dd_correct" class="py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow">✓ Correct (+${formatMoney(ac.ddWager)})</button>
                       <button data-rcmd="dd_wrong" class="py-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm shadow">✕ Wrong (-${formatMoney(ac.ddWager)})</button>
                     </div>
-                  ` : `
-                    <div class="text-xs text-center text-slate-400">Lock the wager on the main board to reveal the clue.</div>
-                  `}
+                  ` : `<div class="text-xs text-center text-slate-400">Lock the wager on the host screen first.</div>`}
                 </div>
               ` : `
                 <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl">
@@ -777,7 +1943,6 @@
                 </div>
               `}
 
-              <!-- Board Display Controls -->
               <div class="grid grid-cols-2 gap-2.5">
                 <button data-rcmd="toggle_reveal" class="py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm transition">
                   ${ac.answerRevealed ? '🙈 Hide Answer on TV' : '👁 Reveal Answer on TV'}
@@ -789,20 +1954,18 @@
             </div>
           `;
         } else {
-          // On main board (no active clue)
           bodyHtml = `
             <div class="max-w-xl w-full mx-auto space-y-4">
               <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-2 shadow-xl">
                 <div class="text-4xl">📺</div>
                 <h3 class="font-board text-2xl text-white uppercase">MAIN BOARD ACTIVE</h3>
-                <p class="text-xs text-slate-400 leading-relaxed">Select a clue on the main board to see its secret answer &amp; controls here—or switch to <strong>Full Answer Sheet</strong> above to preview any answer.</p>
+                <p class="text-xs text-slate-400 leading-relaxed">Click any tile on the main board to see its secret answer &amp; controls here—or switch to <strong>Full Answer Sheet</strong> above.</p>
               </div>
-
               <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 shadow-xl">
-                <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Live Scoreboard</div>
-                ${(d.players || []).map((p, idx) => `
-                  <div class="flex items-center justify-between px-3 py-2.5 rounded-xl ${idx === d.currentTurnIdx ? 'bg-blue-950/70 border border-amber-400/60' : 'bg-slate-950 border border-slate-800'}">
-                    <span class="font-bold text-sm text-white">${idx === d.currentTurnIdx ? '🎯 ' : ''}${escapeHtml(p.name)}</span>
+                <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Live Scoreboard</div>
+                ${(d.players || []).map(p => `
+                  <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950 border border-slate-800">
+                    <span class="font-bold text-sm text-white">${escapeHtml(p.name)}</span>
                     <span class="font-board text-xl ${p.score < 0 ? 'text-rose-400' : 'text-amber-400'}">${formatMoney(p.score)}</span>
                   </div>
                 `).join('')}
@@ -821,7 +1984,7 @@
                 <span class="px-2.5 py-0.5 rounded-lg bg-indigo-950 border border-indigo-500/50 font-board text-amber-400 text-sm tracking-widest">${escapeHtml(rs.roomCode)}</span>
                 <span class="font-bold text-xs sm:text-sm text-indigo-200 truncate">🔐 Host Remote</span>
               </div>
-              <button id="btn-remote-disconnect" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/70 text-slate-300 text-xs font-semibold transition">
+              <button id="btn-remote-disconnect" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/70 text-slate-300 text-xs font-semibold">
                 Disconnect
               </button>
             </div>
@@ -836,9 +1999,7 @@
             </div>
           </header>
 
-          <main class="flex-1 flex flex-col p-4">
-            ${bodyHtml}
-          </main>
+          <main class="flex-1 flex flex-col p-4">${bodyHtml}</main>
         </div>
       `;
     }
@@ -855,55 +2016,308 @@
       };
 
       document.querySelectorAll('[data-remote-tab]').forEach(btn => {
-        btn.onclick = () => {
-          rs.tab = btn.dataset.remoteTab;
-          render();
-        };
+        btn.onclick = () => { rs.tab = btn.dataset.remoteTab; render(); };
       });
 
-      const reconnBtn = document.getElementById('btn-remote-reconnect');
-      if (reconnBtn) {
-        reconnBtn.onclick = () => {
-          connectRemoteToRoom(rs.roomCode, rs.password);
-        };
-      }
+      const reconn = document.getElementById('btn-remote-reconnect');
+      if (reconn) reconn.onclick = () => connectRemoteToRoom(rs.roomCode, rs.password);
 
-      const sendRemoteCmd = (payload) => {
+      const sendCmd = (payload) => {
         if (!LiveNet.playerConn || !LiveNet.playerConn.open) {
           showToast('Not connected to host!', 'error');
           return;
         }
-        try {
-          LiveNet.playerConn.send({ type: 'remote_cmd', ...payload });
-        } catch (err) {
-          showToast('Command failed: ' + err.message, 'error');
-        }
+        LiveNet.playerConn.send({ type: 'remote_cmd', ...payload });
       };
 
       document.querySelectorAll('[data-rcmd]').forEach(btn => {
         btn.onclick = () => {
           const cmd = btn.dataset.rcmd;
-          if (cmd === 'toggle_buzzers') sendRemoteCmd({ action: 'toggle_buzzers' });
-          else if (cmd === 'toggle_reveal') sendRemoteCmd({ action: 'toggle_reveal' });
-          else if (cmd === 'close_clue') sendRemoteCmd({ action: 'close_clue' });
-          else if (cmd === 'grade_correct') sendRemoteCmd({ action: 'grade_correct', playerId: rs.data?.activeClue?.buzzedPlayerId });
-          else if (cmd === 'grade_wrong') sendRemoteCmd({ action: 'grade_wrong', playerId: rs.data?.activeClue?.buzzedPlayerId });
-          else if (cmd === 'dd_correct') sendRemoteCmd({ action: 'dd_grade', correct: true });
-          else if (cmd === 'dd_wrong') sendRemoteCmd({ action: 'dd_grade', correct: false });
+          if (cmd === 'toggle_buzzers') sendCmd({ action: 'toggle_buzzers' });
+          else if (cmd === 'toggle_reveal') sendCmd({ action: 'toggle_reveal' });
+          else if (cmd === 'close_clue') sendCmd({ action: 'close_clue' });
+          else if (cmd === 'grade_correct') sendCmd({ action: 'grade_correct', playerId: rs.data?.activeClue?.buzzedPlayerId });
+          else if (cmd === 'grade_wrong') sendCmd({ action: 'grade_wrong', playerId: rs.data?.activeClue?.buzzedPlayerId });
+          else if (cmd === 'dd_correct') sendCmd({ action: 'dd_grade', correct: true });
+          else if (cmd === 'dd_wrong') sendCmd({ action: 'dd_grade', correct: false });
         };
       });
     }
 
     /*************************************************************************
-     * 11. VIEW 4: CUSTOM BOARD EDITOR
-<!-- ... existing code ... -->
+     * 11. VIEW 6: CUSTOM BOARD EDITOR
+     *************************************************************************/
+    function renderEditorView() {
+      const g = state.editingGame;
+      if (!g) return '';
+      const cols = g.categories.length;
+
+      let cellModal = '';
+      if (state.editingCell) {
+        const { catIdx, rowIdx } = state.editingCell;
+        const cl = g.categories[catIdx].clues[rowIdx];
+        cellModal = `
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
+            <div class="bg-slate-900 border-2 border-blue-500 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-auto">
+              <div class="flex items-center justify-between">
+                <span class="font-board text-lg text-amber-400">
+                  ${escapeHtml(g.categories[catIdx].name)} • ${formatMoney(g.rowValues[rowIdx])}
+                </span>
+                <button id="btn-cell-close" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm">✕</button>
+              </div>
+
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Clue / Question</label>
+                  <textarea id="input-cell-clue" rows="3" placeholder="Enter the clue..." class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none">${escapeHtml(cl.clue || '')}</textarea>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Correct Answer</label>
+                  <input id="input-cell-answer" type="text" value="${escapeHtml(cl.answer || '')}" placeholder="e.g. What is Paris?" class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-emerald-300 outline-none" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Optional Image URL</label>
+                  <input id="input-cell-img" type="url" value="${escapeHtml(cl.imageUrl || '')}" placeholder="https://..." class="w-full bg-slate-950 border border-slate-700 focus:border-blue-400 rounded-xl px-3.5 py-2 text-xs text-slate-200 outline-none" />
+                </div>
+                <label class="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-amber-950/40 border border-amber-500/40 cursor-pointer">
+                  <input id="chk-cell-dd" type="checkbox" ${cl.isDailyDouble ? 'checked' : ''} class="w-4 h-4 accent-amber-400" />
+                  <span class="text-sm font-bold text-amber-300">✨ Mark as Daily Double</span>
+                </label>
+              </div>
+
+              <div class="flex justify-end gap-2 pt-2">
+                <button id="btn-cell-cancel" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold">Cancel</button>
+                <button id="btn-cell-save" class="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-extrabold">Save Clue</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <header class="border-b border-slate-800 bg-slate-900 sticky top-0 z-30">
+          <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <button id="btn-ed-back" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">← Lobby</button>
+              <span class="font-board text-lg text-amber-400">BOARD EDITOR</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-ed-rand-dd" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 text-xs font-bold">
+                ✨ Randomize Daily Doubles
+              </button>
+              <button id="btn-ed-save" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold shadow">
+                💾 Save &amp; Return
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main class="max-w-7xl w-full mx-auto px-4 py-6 space-y-6 flex-1">
+          <!-- Top Settings -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-4">
+            <div class="md:col-span-2">
+              <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Game Title</label>
+              <input id="input-ed-title" type="text" value="${escapeHtml(g.title)}" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-3.5 py-2.5 text-base font-bold text-white outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Categories (4–6)</label>
+              <div class="grid grid-cols-3 gap-2">
+                ${[4, 5, 6].map(n => `
+                  <button data-ed-cols="${n}" class="py-2.5 rounded-xl font-bold text-sm border transition ${cols === n ? 'bg-blue-600 border-blue-400 text-white' : 'bg-slate-950 border-slate-700 text-slate-400 hover:text-white'}">
+                    ${n} Cols
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- Board Grid -->
+          <div class="overflow-x-auto pb-2">
+            <div class="min-w-[680px] space-y-2">
+              <!-- Category Headers -->
+              <div class="grid gap-2" style="grid-template-columns: 92px repeat(${cols}, minmax(0, 1fr));">
+                <div class="flex items-center justify-center text-[11px] font-bold uppercase text-slate-500">Values</div>
+                ${g.categories.map((cat, cIdx) => `
+                  <input
+                    data-ed-cat="${cIdx}"
+                    type="text"
+                    value="${escapeHtml(cat.name)}"
+                    class="bg-blue-950 border border-blue-600/70 focus:border-amber-400 rounded-xl px-2.5 py-3 text-center font-board text-xs sm:text-sm uppercase text-white outline-none"
+                  />
+                `).join('')}
+              </div>
+
+              <!-- Clue Rows -->
+              ${g.rowValues.map((val, rIdx) => `
+                <div class="grid gap-2" style="grid-template-columns: 92px repeat(${cols}, minmax(0, 1fr));">
+                  <input
+                    data-ed-val="${rIdx}"
+                    type="number"
+                    step="100"
+                    value="${val}"
+                    class="bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-xl px-2 py-2 text-center font-board text-sm text-amber-400 outline-none"
+                  />
+                  ${g.categories.map((cat, cIdx) => {
+                    const cl = cat.clues[rIdx];
+                    const filled = !!(cl.clue && cl.answer);
+                    return `
+                      <button
+                        data-ed-cell="${cIdx}-${rIdx}"
+                        class="p-2.5 rounded-xl border text-left transition flex flex-col justify-between min-h-[76px] ${filled ? 'bg-blue-950/70 border-blue-600/60 hover:border-amber-400' : 'bg-slate-900 border-slate-800 hover:border-slate-600'}"
+                      >
+                        <div class="flex items-center justify-between gap-1 w-full">
+                          <span class="font-board text-xs text-amber-400">${formatMoney(val)}</span>
+                          ${cl.isDailyDouble ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-extrabold">DD</span>' : ''}
+                        </div>
+                        <span class="text-[11px] line-clamp-2 ${filled ? 'text-slate-200' : 'text-slate-500 italic'}">
+                          ${escapeHtml(cl.clue || 'Click to edit clue...')}
+                        </span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Final Jeopardy Editor -->
+          <div class="bg-slate-900 border-2 border-amber-500/40 rounded-2xl p-5 space-y-3">
+            <h3 class="font-board text-lg text-amber-400">🏆 FINAL JEOPARDY</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Final Category</label>
+                <input id="input-fj-cat" type="text" value="${escapeHtml(g.finalJeopardy?.category || '')}" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Final Clue</label>
+                <input id="input-fj-clue" type="text" value="${escapeHtml(g.finalJeopardy?.clue || '')}" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Final Answer</label>
+                <input id="input-fj-ans" type="text" value="${escapeHtml(g.finalJeopardy?.answer || '')}" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-semibold text-emerald-300 outline-none" />
+              </div>
+            </div>
+          </div>
+        </main>
+        ${cellModal}
+      `;
+    }
+
+    function bindEditorEvents() {
+      const g = state.editingGame;
+      if (!g) return;
+
+      document.getElementById('btn-ed-back').onclick = () => {
+        state.editingGame = null;
+        state.editingCell = null;
+        state.view = 'lobby';
+        render();
+      };
+
+      document.getElementById('btn-ed-save').onclick = () => {
+        const idx = state.games.findIndex(x => x.id === g.id);
+        if (idx >= 0) state.games[idx] = g;
+        else state.games.unshift(g);
+        savePersistedData();
+        state.editingGame = null;
+        state.editingCell = null;
+        state.view = 'lobby';
+        showToast('Game board saved!', 'success');
+        render();
+      };
+
+      document.getElementById('btn-ed-rand-dd').onclick = () => {
+        g.categories.forEach(c => c.clues.forEach(cl => { cl.isDailyDouble = false; }));
+        const total = g.categories.length * g.rowValues.length;
+        const picked = new Set();
+        while (picked.size < Math.min(2, total)) {
+          picked.add(Math.floor(Math.random() * total));
+        }
+        picked.forEach(n => {
+          const c = Math.floor(n / g.rowValues.length);
+          const r = n % g.rowValues.length;
+          g.categories[c].clues[r].isDailyDouble = true;
+        });
+        showToast('Randomized 2 Daily Doubles!', 'success');
+        render();
+      };
+
+      document.getElementById('input-ed-title').oninput = (e) => { g.title = e.target.value; };
+      document.getElementById('input-fj-cat').oninput = (e) => { g.finalJeopardy.category = e.target.value; };
+      document.getElementById('input-fj-clue').oninput = (e) => { g.finalJeopardy.clue = e.target.value; };
+      document.getElementById('input-fj-ans').oninput = (e) => { g.finalJeopardy.answer = e.target.value; };
+
+      document.querySelectorAll('[data-ed-cols]').forEach(btn => {
+        btn.onclick = () => {
+          const target = Number(btn.dataset.edCols);
+          while (g.categories.length < target) {
+            g.categories.push({
+              name: `CATEGORY ${g.categories.length + 1}`,
+              clues: g.rowValues.map(() => ({ clue: '', answer: '', imageUrl: '', isDailyDouble: false }))
+            });
+          }
+          if (g.categories.length > target) g.categories.length = target;
+          render();
+        };
+      });
+
+      document.querySelectorAll('[data-ed-cat]').forEach(inp => {
+        inp.oninput = () => { g.categories[Number(inp.dataset.edCat)].name = inp.value; };
+      });
+
+      document.querySelectorAll('[data-ed-val]').forEach(inp => {
+        inp.oninput = () => { g.rowValues[Number(inp.dataset.edVal)] = Number(inp.value) || 0; };
+      });
+
+      document.querySelectorAll('[data-ed-cell]').forEach(btn => {
+        btn.onclick = () => {
+          const [c, r] = btn.dataset.edCell.split('-').map(Number);
+          state.editingCell = { catIdx: c, rowIdx: r };
+          render();
+        };
+      });
+
+      if (state.editingCell) {
+        const { catIdx, rowIdx } = state.editingCell;
+        const closeCell = () => { state.editingCell = null; render(); };
+        document.getElementById('btn-cell-close').onclick = closeCell;
+        document.getElementById('btn-cell-cancel').onclick = closeCell;
+        document.getElementById('btn-cell-save').onclick = () => {
+          const cl = g.categories[catIdx].clues[rowIdx];
+          cl.clue = document.getElementById('input-cell-clue').value.trim();
+          cl.answer = document.getElementById('input-cell-answer').value.trim();
+          cl.imageUrl = document.getElementById('input-cell-img').value.trim();
+          cl.isDailyDouble = document.getElementById('chk-cell-dd').checked;
+          state.editingCell = null;
+          render();
+        };
+      }
+    }
+
+    /*************************************************************************
+     * 12. VIEW 7: LIVE HOST MODE (BOARD, MODALS, FINAL JEOPARDY)
+     *************************************************************************/
+    function renderInviteModal() {
+      const live = state.live;
+      if (!live || !live.showInviteModal) return '';
+      return `
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div class="bg-slate-900 border-2 border-emerald-500/70 rounded-3xl max-w-md w-full p-6 text-center space-y-5 shadow-2xl">
+            <div class="flex items-center justify-between">
+              <span class="font-board text-lg text-emerald-400">📱 FRIENDS PHONE BUZZER</span>
+              <button id="btn-invite-close" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm">✕</button>
+            </div>
+            <div class="space-y-1">
+              <div class="text-xs uppercase tracking-widest text-slate-400">Room Code</div>
+              <div class="font-board text-5xl text-amber-400 tracking-[0.2em]">${escapeHtml(live.roomCode)}</div>
+            </div>
+            <div class="bg-white rounded-2xl p-3.5 inline-block mx-auto shadow-lg">
+              <div id="qr-code-box" class="w-[180px] h-[180px] flex items-center justify-center"></div>
+            </div>
+            <p class="text-xs text-slate-400">Friends scan this QR code with their camera to join as buzzers (answers are never shown on their phones).</p>
             <div class="flex gap-2">
-              <button id="btn-invite-copy-link" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition">
-                🔗 Copy Join Link
-              </button>
-              <button id="btn-invite-done" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition">
-                Done
-              </button>
+              <button id="btn-invite-copy" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">🔗 Copy Join Link</button>
+              <button id="btn-invite-done" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm">Done</button>
             </div>
           </div>
         </div>
@@ -920,25 +2334,19 @@
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
           <div class="bg-slate-900 border-2 border-indigo-500/70 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 my-auto">
             <div class="flex items-center justify-between">
-              <span class="font-board text-xl text-indigo-300 tracking-wide">🔐 PRIVATE HOST REMOTE</span>
+              <span class="font-board text-lg text-indigo-300">🔐 PRIVATE HOST REMOTE</span>
               <button id="btn-rmodal-close" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm">✕</button>
             </div>
 
-            <!-- Connection Status -->
             <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
               <span class="font-semibold flex items-center gap-2 ${remoteCount > 0 ? 'text-emerald-400' : 'text-slate-400'}">
                 <span class="w-2 h-2 rounded-full ${remoteCount > 0 ? 'bg-emerald-400' : 'bg-slate-600'}"></span>
                 ${remoteCount > 0 ? `${remoteCount} Host Remote Connected` : 'No Host Remote Connected'}
               </span>
-              ${remoteCount > 0 ? `
-                <button id="btn-rmodal-kick" class="px-2.5 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-200 font-bold text-[11px] transition">
-                  Disconnect Remote
-                </button>
-              ` : ''}
+              ${remoteCount > 0 ? `<button id="btn-rmodal-kick" class="px-2.5 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-200 font-bold text-[11px]">Disconnect</button>` : ''}
             </div>
 
-            <!-- Set / Change Password -->
-            <div class="space-y-2 text-left">
+            <div class="space-y-2">
               <label class="block text-xs font-semibold text-slate-400 uppercase">Set / Change Host Password</label>
               <div class="flex gap-2">
                 <div class="relative flex-1">
@@ -953,11 +2361,9 @@
                     ${live.showRemoteModalPw ? 'Hide' : 'Show'}
                   </button>
                 </div>
-                <button id="btn-rmodal-save-pw" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shrink-0 transition">
-                  Update
-                </button>
+                <button id="btn-rmodal-save-pw" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shrink-0">Update</button>
               </div>
-              <p class="text-[11px] text-slate-400">Password is never placed in the QR code or URL, so friends cannot access answers even if they scan it.</p>
+              <p class="text-[11px] text-slate-400">Your password is never placed in the QR code or URL, so friends cannot access answers even if they scan it.</p>
             </div>
 
             ${!hasPw ? `
@@ -965,8 +2371,8 @@
                 ⚠️ Set a password above before connecting your phone as a Host Remote.
               </div>
             ` : `
-              <div class="text-center space-y-3 pt-1">
-                <div class="text-xs uppercase tracking-widest text-slate-400">Room Code: <span class="font-board text-lg text-amber-400 tracking-widest">${escapeHtml(live.roomCode)}</span></div>
+              <div class="text-center space-y-3">
+                <div class="text-xs uppercase tracking-widest text-slate-400">Room Code: <span class="font-board text-lg text-amber-400">${escapeHtml(live.roomCode)}</span></div>
                 <div class="bg-white rounded-2xl p-3.5 inline-block mx-auto shadow-lg">
                   <div id="remote-qr-code-box" class="w-[176px] h-[176px] flex items-center justify-center"></div>
                 </div>
@@ -974,12 +2380,8 @@
             `}
 
             <div class="flex gap-2">
-              <button id="btn-rmodal-copy-link" ${!hasPw ? 'disabled' : ''} class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold text-sm transition">
-                🔗 Copy Remote Link
-              </button>
-              <button id="btn-rmodal-done" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition">
-                Done
-              </button>
+              <button id="btn-rmodal-copy" ${!hasPw ? 'disabled' : ''} class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold text-sm">🔗 Copy Remote Link</button>
+              <button id="btn-rmodal-done" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm">Done</button>
             </div>
           </div>
         </div>
@@ -987,82 +2389,463 @@
     }
 
     function renderClueModal() {
-<!-- ... existing code ... -->
-              <button id="btn-show-invite" title="Show QR Code & Join Link for Friends" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition">
+      const live = state.live;
+      if (!live || !live.activeClue) return '';
+      const ac = live.activeClue;
+      const catName = live.game.categories[ac.catIdx].name;
+
+      // Daily Double Wager Stage
+      if (ac.isDD && ac.ddStage === 'wager') {
+        return `
+          <div class="fixed inset-0 z-40 flex items-center justify-center bg-[#04084a]/95 backdrop-blur-md p-4">
+            <div class="max-w-lg w-full bg-slate-900 border-4 border-amber-400 rounded-3xl p-6 sm:p-8 text-center space-y-6 shadow-2xl">
+              <div class="text-5xl">✨</div>
+              <h2 class="font-board text-4xl gold-text">DAILY DOUBLE!</h2>
+              <p class="text-sm text-blue-200 uppercase font-bold tracking-wider">${escapeHtml(catName)}</p>
+
+              <div class="space-y-4 text-left">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Select Player</label>
+                  <select id="select-dd-player" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-base font-bold text-white outline-none">
+                    ${live.players.map(p => `
+                      <option value="${escapeHtml(p.id)}" ${p.id === ac.ddPlayerId ? 'selected' : ''}>
+                        ${escapeHtml(p.name)} (${formatMoney(p.score)})
+                      </option>
+                    `).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Wager Amount ($)</label>
+                  <input id="input-dd-wager" type="number" min="0" step="100" value="${ac.ddWager}" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 font-board text-2xl text-amber-400 outline-none" />
+                </div>
+              </div>
+
+              <div class="flex gap-3">
+                <button id="btn-dd-cancel" class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-sm">Cancel</button>
+                <button id="btn-dd-reveal" class="flex-1 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-base shadow">Lock Wager &amp; Show Clue →</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const displayVal = ac.isDD ? ac.ddWager : ac.value;
+      const ddPlayer = ac.isDD ? live.players.find(p => p.id === ac.ddPlayerId) : null;
+
+      return `
+        <div class="fixed inset-0 z-40 flex flex-col bg-[#060CE9] p-4 sm:p-8 overflow-y-auto">
+          <div class="max-w-5xl w-full mx-auto flex-1 flex flex-col justify-between gap-6">
+            <!-- Header -->
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 pb-3">
+              <div class="flex items-center gap-3">
+                <span class="font-board text-xl sm:text-2xl text-white uppercase">${escapeHtml(catName)}</span>
+                ${ac.isDD ? '<span class="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-xs font-extrabold">✨ DAILY DOUBLE</span>' : ''}
+              </div>
+              <span class="font-board text-2xl sm:text-3xl gold-text">${formatMoney(displayVal)}</span>
+            </div>
+
+            <!-- Clue Text & Optional Image -->
+            <div class="my-auto text-center space-y-5 py-4">
+              ${ac.data.imageUrl ? `
+                <img src="${escapeHtml(ac.data.imageUrl)}" alt="Clue visual" onerror="this.style.display='none'" class="max-h-60 mx-auto rounded-2xl border-2 border-white/30 shadow-2xl object-contain" />
+              ` : ''}
+              <p class="font-board text-2xl sm:text-4xl md:text-5xl text-white leading-snug drop-shadow-lg uppercase">
+                ${escapeHtml(ac.data.clue || '(No clue text entered)')}
+              </p>
+
+              ${ac.answerRevealed ? `
+                <div class="inline-block mt-4 px-6 py-3.5 rounded-2xl bg-slate-950/85 border-2 border-amber-400 shadow-2xl">
+                  <div class="text-[11px] font-bold uppercase tracking-widest text-amber-300 mb-1">Answer</div>
+                  <div class="font-board text-2xl sm:text-3xl text-emerald-300">${escapeHtml(ac.data.answer || '(No answer entered)')}</div>
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- Controls Bar -->
+            <div class="bg-slate-950/90 border border-white/20 rounded-2xl p-4 space-y-3 shadow-2xl">
+              ${ac.isDD ? `
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div class="text-sm font-bold text-amber-300">
+                    Daily Double: <span class="text-white">${escapeHtml(ddPlayer?.name || 'Player')}</span> • Wager ${formatMoney(ac.ddWager)}
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <button id="btn-dd-correct" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm">✓ Correct (+${formatMoney(ac.ddWager)})</button>
+                    <button id="btn-dd-wrong" class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm">✕ Wrong (-${formatMoney(ac.ddWager)})</button>
+                  </div>
+                </div>
+              ` : `
+                ${ac.buzzedPlayerId ? `
+                  <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-amber-400 text-slate-950">
+                    <div class="font-board text-xl sm:text-2xl uppercase">🔔 ${escapeHtml(ac.buzzedPlayerName)} BUZZED IN!</div>
+                    <div class="flex flex-wrap gap-2">
+                      <button id="btn-clue-correct" class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-extrabold text-sm">✓ Correct (+${formatMoney(ac.value)})</button>
+                      <button id="btn-clue-wrong" class="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-extrabold text-sm">✕ Wrong &amp; Reopen</button>
+                    </div>
+                  </div>
+                ` : `
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <button id="btn-toggle-buzzers" class="px-5 py-2.5 rounded-xl font-extrabold text-sm shadow transition ${ac.buzzersOpen ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-amber-400 hover:bg-amber-300 text-slate-950'}">
+                      ${ac.buzzersOpen ? '🔒 Lock Buzzers (Space)' : '🔓 Open Buzzers (Space)'}
+                    </button>
+                    <span class="text-xs text-slate-300 font-semibold">
+                      ${ac.buzzersOpen ? '🟢 Buzzers are LIVE! Phones & keyboard keys active.' : '🔒 Buzzers locked. Press Space or click Open Buzzers when ready.'}
+                    </span>
+                  </div>
+                `}
+              `}
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                <button id="btn-clue-reveal" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm">
+                  ${ac.answerRevealed ? '🙈 Hide Answer' : '👁 Reveal Answer'}
+                </button>
+                <button id="btn-clue-close" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs sm:text-sm">
+                  ✕ Close Clue
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderFinalModal() {
+      const live = state.live;
+      if (!live || !live.finalStage) return '';
+      const fj = live.game.finalJeopardy || { category: 'FINAL JEOPARDY', clue: '', answer: '' };
+      const fd = live.finalData;
+
+      if (live.finalStage === 'wager') {
+        return `
+          <div class="fixed inset-0 z-40 flex items-center justify-center bg-[#04084a]/95 p-4 overflow-y-auto">
+            <div class="max-w-2xl w-full bg-slate-900 border-4 border-amber-400 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl my-auto">
+              <div class="text-center space-y-2">
+                <div class="text-xs font-bold uppercase tracking-widest text-amber-400">🏆 Final Jeopardy • Step 1 of 3</div>
+                <h2 class="font-board text-3xl sm:text-4xl gold-text uppercase">${escapeHtml(fj.category || 'FINAL JEOPARDY')}</h2>
+                <p class="text-xs text-slate-400">Enter each player’s wager before revealing the Final Jeopardy clue.</p>
+              </div>
+
+              <div class="space-y-3">
+                ${live.players.map(p => `
+                  <div class="flex items-center justify-between gap-3 bg-slate-950 border border-slate-800 rounded-xl px-4 py-3">
+                    <div>
+                      <div class="font-bold text-white">${escapeHtml(p.name)}</div>
+                      <div class="text-xs text-slate-400">Current: ${formatMoney(p.score)}</div>
+                    </div>
+                    <input data-fj-wager="${escapeHtml(p.id)}" type="number" min="0" step="100" value="${fd.wagers[p.id] ?? 0}" class="w-32 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-right font-board text-lg text-amber-400 outline-none" />
+                  </div>
+                `).join('')}
+              </div>
+
+              <div class="flex justify-between gap-3">
+                <button id="btn-fj-cancel" class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-sm">Back to Board</button>
+                <button id="btn-fj-to-clue" class="flex-1 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-base">Reveal Final Clue →</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (live.finalStage === 'clue') {
+        return `
+          <div class="fixed inset-0 z-40 flex flex-col bg-[#060CE9] p-6 sm:p-10">
+            <div class="max-w-4xl w-full mx-auto flex-1 flex flex-col justify-between text-center">
+              <div class="font-board text-xl sm:text-2xl gold-text uppercase">🏆 FINAL JEOPARDY • ${escapeHtml(fj.category || '')}</div>
+              <div class="my-auto space-y-6">
+                <p class="font-board text-3xl sm:text-5xl text-white uppercase leading-snug drop-shadow-lg">
+                  ${escapeHtml(fj.clue || '(No Final Jeopardy clue entered)')}
+                </p>
+                ${fd.answerRevealed ? `
+                  <div class="inline-block px-6 py-4 rounded-2xl bg-slate-950/85 border-2 border-amber-400">
+                    <div class="text-xs uppercase tracking-widest text-amber-300 mb-1">Answer</div>
+                    <div class="font-board text-2xl sm:text-3xl text-emerald-300">${escapeHtml(fj.answer || '(No answer entered)')}</div>
+                  </div>
+                ` : ''}
+              </div>
+              <div class="flex flex-wrap justify-center gap-3">
+                <button id="btn-fj-reveal-ans" class="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm">
+                  ${fd.answerRevealed ? '🙈 Hide Answer' : '👁 Reveal Answer'}
+                </button>
+                <button id="btn-fj-to-grade" class="px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm">
+                  Grade Players →
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (live.finalStage === 'grade') {
+        return `
+          <div class="fixed inset-0 z-40 flex items-center justify-center bg-[#04084a]/95 p-4 overflow-y-auto">
+            <div class="max-w-2xl w-full bg-slate-900 border-4 border-amber-400 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl my-auto">
+              <div class="text-center space-y-1">
+                <div class="text-xs font-bold uppercase tracking-widest text-amber-400">🏆 Final Jeopardy • Grade Answers</div>
+                <div class="text-sm font-bold text-emerald-300">Answer: ${escapeHtml(fj.answer || '')}</div>
+              </div>
+
+              <div class="space-y-3">
+                ${live.players.map(p => {
+                  const g = fd.grades[p.id];
+                  const w = Number(fd.wagers[p.id]) || 0;
+                  return `
+                    <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-950 border border-slate-800 rounded-xl px-4 py-3">
+                      <div>
+                        <div class="font-bold text-white">${escapeHtml(p.name)}</div>
+                        <div class="text-xs text-slate-400">Score: ${formatMoney(p.score)} • Wager: ${formatMoney(w)}</div>
+                      </div>
+                      <div class="flex gap-2">
+                        <button data-fj-grade="${escapeHtml(p.id)}:true" class="px-4 py-2 rounded-xl text-xs font-extrabold border ${g === true ? 'bg-emerald-600 border-emerald-300 text-white' : 'bg-slate-900 border-slate-700 text-slate-300'}">✓ Correct</button>
+                        <button data-fj-grade="${escapeHtml(p.id)}:false" class="px-4 py-2 rounded-xl text-xs font-extrabold border ${g === false ? 'bg-rose-600 border-rose-300 text-white' : 'bg-slate-900 border-slate-700 text-slate-300'}">✕ Wrong</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+
+              <button id="btn-fj-finish" class="w-full py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-base shadow">
+                🏆 Finalize Scores &amp; Show Winner Podium →
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      // Winner Podium
+      const ranked = [...live.players].sort((a, b) => b.score - a.score);
+      const winner = ranked[0];
+      return `
+        <div class="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/95 p-4 overflow-y-auto">
+          <div class="max-w-2xl w-full bg-slate-900 border-4 border-amber-400 rounded-3xl p-8 text-center space-y-6 shadow-2xl my-auto">
+            <div class="text-6xl">🏆</div>
+            <div class="space-y-1">
+              <div class="text-xs font-bold uppercase tracking-widest text-amber-400">Champion</div>
+              <h2 class="font-board text-4xl sm:text-5xl gold-text uppercase">${escapeHtml(winner?.name || 'Winner')}</h2>
+              <div class="font-board text-3xl text-emerald-400">${formatMoney(winner?.score || 0)}</div>
+            </div>
+
+            <div class="space-y-2 text-left max-w-md mx-auto">
+              ${ranked.map((p, idx) => `
+                <div class="flex items-center justify-between px-4 py-3 rounded-xl ${idx === 0 ? 'bg-amber-400/20 border border-amber-400' : 'bg-slate-950 border border-slate-800'}">
+                  <span class="font-bold text-white">${idx + 1}. ${escapeHtml(p.name)}</span>
+                  <span class="font-board text-xl ${p.score < 0 ? 'text-rose-400' : 'text-amber-400'}">${formatMoney(p.score)}</span>
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="flex flex-wrap justify-center gap-3 pt-2">
+              <button id="btn-podium-board" class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm">Back to Board</button>
+              <button id="btn-podium-lobby" class="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-sm">Return to Lobby</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderGameView() {
+      const live = state.live;
+      if (!live) return '';
+      const cols = live.game.categories.length;
+
+      return `
+        <div class="min-h-screen flex flex-col bg-slate-950">
+          <!-- Top Host Bar -->
+          <header class="bg-slate-900 border-b border-slate-800 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-copy-room" title="Click to copy Room Code" class="px-3 py-1 rounded-lg bg-slate-950 border border-amber-400/60 flex items-center gap-2 hover:bg-slate-800 transition">
+                <span class="w-2 h-2 rounded-full ${LiveNet.hostStatus === 'online' ? 'bg-emerald-400' : (LiveNet.hostStatus === 'connecting' ? 'bg-amber-400 animate-pulse' : 'bg-rose-500')}"></span>
+                <span class="text-[10px] font-bold uppercase text-slate-400">Room</span>
+                <span class="font-board text-base text-amber-400 tracking-widest">${escapeHtml(live.roomCode)}</span>
+              </button>
+
+              <button id="btn-show-invite" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition">
                 📱 QR / Invite
               </button>
-              <button id="btn-show-remote" title="Connect Your Phone as a Private Password-Protected Host Remote" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow flex items-center gap-1.5 transition">
+              <button id="btn-show-remote" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow flex items-center gap-1.5 transition">
                 🔐 Host Remote
                 ${LiveNet.remoteConns.size > 0 ? '<span class="w-2 h-2 rounded-full bg-emerald-300"></span>' : ''}
               </button>
-              <button id="btn-toggle-auto-open" title="Automatically unlock buzzers when opening a clue" class="px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${live.autoOpenBuzzers ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-300'}">
-<!-- ... existing code ... -->
+              <button id="btn-toggle-auto-open" class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition ${live.autoOpenBuzzers ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-300'}">
+                Auto-Open: ${live.autoOpenBuzzers ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-undo-score" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">↩ Undo Score</button>
+              <button id="btn-final-jeopardy" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold">🏆 Final Jeopardy</button>
+              <button id="btn-mute" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">${SoundFX.muted ? '🔇 Muted' : '🔊 Sound'}</button>
+              <button id="btn-exit-game" class="px-2.5 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-200 text-xs font-bold">Exit</button>
+            </div>
+          </header>
+
+          <!-- Classic Jeopardy Board -->
+          <main class="flex-1 p-2 sm:p-4 flex flex-col">
+            <div class="flex-1 grid gap-1.5 sm:gap-2.5" style="grid-template-columns: repeat(${cols}, minmax(0, 1fr));">
+              <!-- Category Headers -->
+              ${live.game.categories.map(cat => `
+                <div class="bg-[#060CE9] border-2 border-slate-950 rounded-xl p-2 sm:p-3 flex items-center justify-center text-center shadow-lg min-h-[58px]">
+                  <span class="font-board text-[11px] sm:text-sm md:text-base font-bold text-white uppercase leading-tight drop-shadow">
+                    ${escapeHtml(cat.name)}
+                  </span>
+                </div>
+              `).join('')}
+
+              <!-- Clue Tiles -->
+              ${live.game.rowValues.map((val, rIdx) =>
+                live.game.categories.map((cat, cIdx) => {
+                  const key = `${cIdx}-${rIdx}`;
+                  const isPlayed = !!live.played[key];
+                  return `
+                    <div class="relative group">
+                      <button
+                        data-tile="${key}"
+                        ${isPlayed ? 'disabled' : ''}
+                        class="w-full h-full min-h-[64px] sm:min-h-[82px] rounded-xl border-2 border-slate-950 flex items-center justify-center ${isPlayed ? 'jeopardy-tile tile-played cursor-default' : 'jeopardy-tile cursor-pointer'}"
+                      >
+                        <span class="font-board text-xl sm:text-3xl md:text-4xl font-bold ${isPlayed ? 'text-slate-700/40' : 'gold-text'}">
+                          ${isPlayed ? '' : formatMoney(val)}
+                        </span>
+                      </button>
+                      ${isPlayed ? `
+                        <button
+                          data-restore-tile="${key}"
+                          class="opacity-0 group-hover:opacity-100 absolute inset-0 m-auto w-fit h-fit px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-600 text-[11px] font-bold text-slate-200 hover:border-amber-400 transition"
+                        >
+                          ↺ Restore
+                        </button>
+                      ` : ''}
+                    </div>
+                  `;
+                }).join('')
+              ).join('')}
+            </div>
+          </main>
+
+          <!-- Bottom Scoreboard Bar -->
+          <footer class="bg-slate-900 border-t border-slate-800 px-3 sm:px-5 py-3">
+            <div class="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+              ${live.players.map(p => `
+                <div class="bg-slate-950 border border-slate-800 rounded-2xl px-3.5 py-2 flex items-center gap-3 min-w-[165px] shadow">
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      ${p.phoneConnected ? '<span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0" title="Phone Connected"></span>' : ''}
+                      <span class="font-bold text-xs sm:text-sm text-white truncate">${escapeHtml(p.name)}</span>
+                      ${p.key ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-[10px] font-bold text-amber-400">${escapeHtml(p.key)}</span>` : ''}
+                    </div>
+                    <div class="font-board text-lg sm:text-xl ${p.score < 0 ? 'text-rose-400' : 'text-amber-400'}">${formatMoney(p.score)}</div>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <button data-adj="${escapeHtml(p.id)}:200" class="px-2 py-0.5 rounded bg-emerald-950 hover:bg-emerald-800 text-emerald-300 text-xs font-extrabold">+</button>
+                    <button data-adj="${escapeHtml(p.id)}:-200" class="px-2 py-0.5 rounded bg-rose-950 hover:bg-rose-800 text-rose-300 text-xs font-extrabold">−</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </footer>
+
           ${renderInviteModal()}
           ${renderRemoteInviteModal()}
           ${renderClueModal()}
-          ${renderAdjustModal()}
           ${renderFinalModal()}
         </div>
       `;
     }
 
     function bindGameEvents() {
-<!-- ... existing code ... -->
-      const showInviteBtn = document.getElementById('btn-show-invite');
-      if (showInviteBtn) {
-        showInviteBtn.onclick = () => {
-          live.showInviteModal = true;
+      const live = state.live;
+      if (!live) return;
+
+      document.getElementById('btn-copy-room').onclick = () => {
+        copyTextToClipboard(live.roomCode, `Room Code ${live.roomCode} copied!`);
+      };
+
+      document.getElementById('btn-show-invite').onclick = () => { live.showInviteModal = true; render(); };
+      document.getElementById('btn-show-remote').onclick = () => { live.showRemoteModal = true; render(); };
+      document.getElementById('btn-toggle-auto-open').onclick = () => { live.autoOpenBuzzers = !live.autoOpenBuzzers; render(); };
+      document.getElementById('btn-undo-score').onclick = undoLastScore;
+      document.getElementById('btn-final-jeopardy').onclick = startFinalJeopardy;
+      document.getElementById('btn-mute').onclick = () => { SoundFX.muted = !SoundFX.muted; render(); };
+
+      document.getElementById('btn-exit-game').onclick = () => {
+        state.confirmModal = {
+          title: 'Exit Live Game?',
+          message: 'This will close the live room and disconnect all phones.',
+          confirmLabel: 'Exit Game',
+          onConfirm: () => {
+            teardownHostNet();
+            stopConfetti();
+            state.live = null;
+            state.view = 'lobby';
+          }
+        };
+        render();
+      };
+
+      document.querySelectorAll('[data-tile]').forEach(btn => {
+        btn.onclick = () => {
+          const [c, r] = btn.dataset.tile.split('-').map(Number);
+          openClueTile(c, r);
+        };
+      });
+
+      document.querySelectorAll('[data-restore-tile]').forEach(btn => {
+        btn.onclick = () => {
+          delete live.played[btn.dataset.restoreTile];
+          broadcastHostState();
           render();
         };
-      }
+      });
 
-      const showRemoteBtn = document.getElementById('btn-show-remote');
-      if (showRemoteBtn) {
-        showRemoteBtn.onclick = () => {
-          live.showRemoteModal = true;
-          render();
+      document.querySelectorAll('[data-adj]').forEach(btn => {
+        btn.onclick = () => {
+          const [pid, delta] = btn.dataset.adj.split(':');
+          applyScoreDelta(pid, Number(delta), `Manual (${formatMoney(Number(delta))})`);
         };
-      }
+      });
 
+      // Invite Modal Events
       if (live.showInviteModal) {
-<!-- ... existing code ... -->
-        document.getElementById('btn-invite-copy-link').onclick = () => {
-          copyTextToClipboard(getJoinUrl(live.roomCode));
-        };
+        const qrBox = document.getElementById('qr-code-box');
+        if (qrBox && typeof window.QRCode === 'function') {
+          qrBox.innerHTML = '';
+          new window.QRCode(qrBox, {
+            text: getJoinUrl(live.roomCode),
+            width: 180,
+            height: 180,
+            colorDark: '#020617',
+            colorLight: '#ffffff',
+            correctLevel: window.QRCode.CorrectLevel.M
+          });
+        }
+        const closeInv = () => { live.showInviteModal = false; render(); };
+        document.getElementById('btn-invite-close').onclick = closeInv;
+        document.getElementById('btn-invite-done').onclick = closeInv;
+        document.getElementById('btn-invite-copy').onclick = () => copyTextToClipboard(getJoinUrl(live.roomCode), 'Join link copied!');
       }
 
+      // Host Remote Modal Events
       if (live.showRemoteModal) {
         const rQrBox = document.getElementById('remote-qr-code-box');
         if (rQrBox && typeof window.QRCode === 'function') {
           rQrBox.innerHTML = '';
-          try {
-            new window.QRCode(rQrBox, {
-              text: getRemoteJoinUrl(live.roomCode),
-              width: 176,
-              height: 176,
-              colorDark: '#020617',
-              colorLight: '#ffffff',
-              correctLevel: window.QRCode.CorrectLevel.M
-            });
-          } catch (_) {
-            rQrBox.innerHTML = '<span class="text-xs text-slate-700 font-semibold">QR unavailable</span>';
-          }
+          new window.QRCode(rQrBox, {
+            text: getRemoteJoinUrl(live.roomCode),
+            width: 176,
+            height: 176,
+            colorDark: '#020617',
+            colorLight: '#ffffff',
+            correctLevel: window.QRCode.CorrectLevel.M
+          });
         }
-
-        const closeRModal = () => {
-          live.showRemoteModal = false;
-          live.showRemoteModalPw = false;
-          render();
-        };
-        document.getElementById('btn-rmodal-close').onclick = closeRModal;
-        document.getElementById('btn-rmodal-done').onclick = closeRModal;
+        const closeRm = () => { live.showRemoteModal = false; live.showRemoteModalPw = false; render(); };
+        document.getElementById('btn-rmodal-close').onclick = closeRm;
+        document.getElementById('btn-rmodal-done').onclick = closeRm;
 
         document.getElementById('btn-rmodal-toggle-pw').onclick = () => {
-          const curVal = document.getElementById('input-rmodal-pw')?.value || '';
+          const cur = document.getElementById('input-rmodal-pw')?.value || '';
           live.showRemoteModalPw = !live.showRemoteModalPw;
           render();
           const inp = document.getElementById('input-rmodal-pw');
-          if (inp) inp.value = curVal;
+          if (inp) inp.value = cur;
         };
 
         document.getElementById('btn-rmodal-save-pw').onclick = () => {
@@ -1074,7 +2857,7 @@
           if (changed && LiveNet.remoteConns.size > 0) {
             disconnectAllRemotes('Host changed the remote password. Please log in again.');
           }
-          showToast(newPw ? '🔐 Host Remote password updated!' : 'Host Remote password cleared.', 'success');
+          showToast(newPw ? '🔐 Host Remote password saved!' : 'Host Remote password cleared.', 'success');
           render();
         };
 
@@ -1087,27 +2870,222 @@
           };
         }
 
-        const copyRLinkBtn = document.getElementById('btn-rmodal-copy-link');
-        if (copyRLinkBtn) {
-          copyRLinkBtn.onclick = () => {
-            copyTextToClipboard(getRemoteJoinUrl(live.roomCode));
-          };
+        const copyRBtn = document.getElementById('btn-rmodal-copy');
+        if (copyRBtn) {
+          copyRBtn.onclick = () => copyTextToClipboard(getRemoteJoinUrl(live.roomCode), 'Remote link copied!');
         }
       }
 
-      const autoOpenBtn = document.getElementById('btn-toggle-auto-open');
-<!-- ... existing code ... -->
+      // Clue Modal Events
+      if (live.activeClue) {
+        const ac = live.activeClue;
+        if (ac.isDD && ac.ddStage === 'wager') {
+          document.getElementById('btn-dd-cancel').onclick = () => closeClueModal(false);
+          document.getElementById('btn-dd-reveal').onclick = () => {
+            ac.ddPlayerId = document.getElementById('select-dd-player').value;
+            ac.ddWager = Math.max(0, Number(document.getElementById('input-dd-wager').value) || 0);
+            ac.ddStage = 'clue';
+            broadcastHostState();
+            render();
+          };
+        } else {
+          const ddCorrect = document.getElementById('btn-dd-correct');
+          if (ddCorrect) {
+            ddCorrect.onclick = () => {
+              applyScoreDelta(ac.ddPlayerId, ac.ddWager, `Daily Double (+${formatMoney(ac.ddWager)})`);
+              SoundFX.correct();
+              closeClueModal(true);
+            };
+          }
+          const ddWrong = document.getElementById('btn-dd-wrong');
+          if (ddWrong) {
+            ddWrong.onclick = () => {
+              applyScoreDelta(ac.ddPlayerId, -ac.ddWager, `Daily Double (-${formatMoney(ac.ddWager)})`);
+              SoundFX.wrong();
+              closeClueModal(true);
+            };
+          }
+          const toggleBuzz = document.getElementById('btn-toggle-buzzers');
+          if (toggleBuzz) {
+            toggleBuzz.onclick = () => {
+              ac.buzzersOpen = !ac.buzzersOpen;
+              if (ac.buzzersOpen) SoundFX.tileSelect();
+              broadcastHostState();
+              render();
+            };
+          }
+          const clueCorrect = document.getElementById('btn-clue-correct');
+          if (clueCorrect) {
+            clueCorrect.onclick = () => {
+              applyScoreDelta(ac.buzzedPlayerId, ac.value, `Correct (+${formatMoney(ac.value)})`);
+              SoundFX.correct();
+              closeClueModal(true);
+            };
+          }
+          const clueWrong = document.getElementById('btn-clue-wrong');
+          if (clueWrong) {
+            clueWrong.onclick = () => {
+              applyScoreDelta(ac.buzzedPlayerId, -ac.value, `Wrong (-${formatMoney(ac.value)})`);
+              ac.wrongPlayers.push(ac.buzzedPlayerId);
+              ac.buzzedPlayerId = null;
+              ac.buzzedPlayerName = '';
+              ac.buzzersOpen = true;
+              SoundFX.wrong();
+              broadcastHostState();
+              render();
+            };
+          }
+          document.getElementById('btn-clue-reveal').onclick = () => {
+            ac.answerRevealed = !ac.answerRevealed;
+            broadcastHostState();
+            render();
+          };
+          document.getElementById('btn-clue-close').onclick = () => closeClueModal(true);
+        }
+      }
+
+      // Final Jeopardy Events
+      if (live.finalStage === 'wager') {
+        document.querySelectorAll('[data-fj-wager]').forEach(inp => {
+          inp.oninput = () => { live.finalData.wagers[inp.dataset.fjWager] = Math.max(0, Number(inp.value) || 0); };
+        });
+        document.getElementById('btn-fj-cancel').onclick = () => { live.finalStage = null; broadcastHostState(); render(); };
+        document.getElementById('btn-fj-to-clue').onclick = () => { live.finalStage = 'clue'; broadcastHostState(); render(); };
+      } else if (live.finalStage === 'clue') {
+        document.getElementById('btn-fj-reveal-ans').onclick = () => { live.finalData.answerRevealed = !live.finalData.answerRevealed; render(); };
+        document.getElementById('btn-fj-to-grade').onclick = () => { live.finalStage = 'grade'; broadcastHostState(); render(); };
+      } else if (live.finalStage === 'grade') {
+        document.querySelectorAll('[data-fj-grade]').forEach(btn => {
+          btn.onclick = () => {
+            const [pid, val] = btn.dataset.fjGrade.split(':');
+            live.finalData.grades[pid] = (val === 'true');
+            render();
+          };
+        });
+        document.getElementById('btn-fj-finish').onclick = () => {
+          live.players.forEach(p => {
+            const g = live.finalData.grades[p.id];
+            const w = Number(live.finalData.wagers[p.id]) || 0;
+            if (g === true) p.score += w;
+            else if (g === false) p.score -= w;
+          });
+          live.finalStage = 'podium';
+          broadcastHostState();
+          render();
+          startConfetti();
+        };
+      } else if (live.finalStage === 'podium') {
+        document.getElementById('btn-podium-board').onclick = () => { stopConfetti(); live.finalStage = null; broadcastHostState(); render(); };
+        document.getElementById('btn-podium-lobby').onclick = () => {
+          teardownHostNet();
+          stopConfetti();
+          state.live = null;
+          state.view = 'lobby';
+          render();
+        };
+      }
+    }
+
+    /*************************************************************************
+     * 13. GLOBAL KEYBOARD SHORTCUTS (SPACE TO OPEN BUZZERS + LOCAL KEYS)
+     *************************************************************************/
+    window.addEventListener('keydown', (e) => {
+      if (state.view !== 'game' || !state.live || !state.live.activeClue) return;
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+      const live = state.live;
+      const ac = live.activeClue;
+      if (ac.isDD) return;
+
+      if (e.code === 'Space' && !ac.buzzedPlayerId) {
+        e.preventDefault();
+        ac.buzzersOpen = !ac.buzzersOpen;
+        if (ac.buzzersOpen) SoundFX.tileSelect();
+        broadcastHostState();
+        render();
+        return;
+      }
+
+      if (live.buzzersEnabled && ac.buzzersOpen && !ac.buzzedPlayerId) {
+        const pressed = e.key.toUpperCase();
+        const player = live.players.find(p => p.key && p.key.toUpperCase() === pressed);
+        if (player && !ac.wrongPlayers.includes(player.id)) {
+          e.preventDefault();
+          ac.buzzedPlayerId = player.id;
+          ac.buzzedPlayerName = player.name;
+          ac.buzzersOpen = false;
+          SoundFX.buzzIn();
+          broadcastHostState();
+          render();
+        }
+      }
+    });
+
+    /*************************************************************************
+     * 14. CONFIRM MODAL & MAIN RENDER ROUTER
+     *************************************************************************/
+    function renderConfirmModal() {
+      const cm = state.confirmModal;
+      if (!cm) return '';
+      return `
+        <div class="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
+            <h3 class="text-lg font-extrabold text-white">${escapeHtml(cm.title)}</h3>
+            <p class="text-sm text-slate-300">${escapeHtml(cm.message)}</p>
+            <div class="flex justify-end gap-2 pt-2">
+              <button id="btn-cm-cancel" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold">Cancel</button>
+              <button id="btn-cm-ok" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-extrabold">${escapeHtml(cm.confirmLabel || 'Confirm')}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const appEl = document.getElementById('app');
+      if (!appEl) return;
+
+      if (state.view === 'lobby') {
+        appEl.innerHTML = renderLobbyView() + renderConfirmModal();
+        bindLobbyEvents();
+      } else if (state.view === 'join') {
+        appEl.innerHTML = renderJoinView() + renderConfirmModal();
+        bindJoinEvents();
       } else if (state.view === 'player') {
-        appEl.innerHTML = renderPlayerView();
+        appEl.innerHTML = renderPlayerView() + renderConfirmModal();
         bindPlayerEvents();
       } else if (state.view === 'remote_join') {
-        appEl.innerHTML = renderRemoteJoinView();
+        appEl.innerHTML = renderRemoteJoinView() + renderConfirmModal();
         bindRemoteJoinEvents();
       } else if (state.view === 'remote') {
-        appEl.innerHTML = renderRemoteView();
+        appEl.innerHTML = renderRemoteView() + renderConfirmModal();
         bindRemoteEvents();
       } else if (state.view === 'editor') {
-<!-- ... existing code ... -->
+        appEl.innerHTML = renderEditorView() + renderConfirmModal();
+        bindEditorEvents();
+      } else if (state.view === 'game') {
+        appEl.innerHTML = renderGameView() + renderConfirmModal();
+        bindGameEvents();
+      }
+
+      if (state.confirmModal) {
+        document.getElementById('btn-cm-cancel').onclick = () => {
+          state.confirmModal = null;
+          render();
+        };
+        document.getElementById('btn-cm-ok').onclick = () => {
+          const fn = state.confirmModal.onConfirm;
+          state.confirmModal = null;
+          if (typeof fn === 'function') fn();
+          render();
+        };
+      }
+    }
+
+    /*************************************************************************
+     * 15. INITIALIZATION & URL ROUTING ON LOAD
+     *************************************************************************/
     window.onload = () => {
       loadPersistedData();
       const params = new URLSearchParams(window.location.search);
